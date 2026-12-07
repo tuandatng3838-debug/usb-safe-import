@@ -52,7 +52,7 @@ public static class Cdr
         string newExt = ext switch { ".docm" => ".docx", ".xlsm" => ".xlsx", ".pptm" => ".pptx", _ => ext };
         string dest = Unique(outDir, Path.GetFileNameWithoutExtension(src) + newExt);
         File.Copy(src, dest, true);
-        File.SetAttributes(dest, FileAttributes.Normal);
+        File.SetAttributes(dest, System.IO.FileAttributes.Normal);
 
         using var zip = ZipFile.Open(dest, ZipArchiveMode.Update);
         foreach (var e in zip.Entries.ToList())

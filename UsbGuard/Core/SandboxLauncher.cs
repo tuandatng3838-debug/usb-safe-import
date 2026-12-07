@@ -6,11 +6,17 @@ namespace UsbGuard.Core;
 /// <summary>Lớp 3: mở thư mục file sạch trong Windows Sandbox (không mạng, chỉ đọc).</summary>
 public static class SandboxLauncher
 {
+    private static string Executable =>
+        Path.Combine(Environment.SystemDirectory, "WindowsSandbox.exe");
+
     public static bool IsAvailable =>
-        File.Exists(Path.Combine(Environment.SystemDirectory, "WindowsSandbox.exe"));
+        File.Exists(Executable);
 
     public static void Launch(string cleanFolder)
     {
+        if (!IsAvailable) throw new InvalidOperationException("Windows Sandbox chưa khả dụng.");
+        if (!Directory.Exists(cleanFolder)) throw new DirectoryNotFoundException("Không có thư mục để xem.");
+
         string host = SecurityElement.Escape(cleanFolder);
         string wsb = $@"<Configuration>
   <VGpu>Disable</VGpu>
@@ -31,8 +37,11 @@ public static class SandboxLauncher
     <Command>explorer.exe C:\Users\WDAGUtilityAccount\Desktop\Clean</Command>
   </LogonCommand>
 </Configuration>";
-        string path = Path.Combine(AppPaths.Root, "session.wsb");
+        string path = Path.Combine(AppPaths.Root, $"session-{Guid.NewGuid():N}.wsb");
         File.WriteAllText(path, wsb);
-        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+        var start = new ProcessStartInfo(Executable) { UseShellExecute = false };
+        start.ArgumentList.Add(path);
+        using var process = Process.Start(start)
+            ?? throw new InvalidOperationException("Không gửi được yêu cầu mở Windows Sandbox.");
     }
 }

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using UsbGuard.Core;
 
 namespace UsbGuard.UI;
@@ -57,7 +56,7 @@ public class MainForm : Form
     {
         var tab = new TabPage("Thiết bị");
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40 };
-        var btnScan = new Button { Text = "Quét ổ đã chọn", Width = 140 };
+        var btnScan = new Button { Text = "Quét ổ đã chọn", Width = 140, Enabled = false };
         var btnTrust = new Button { Text = "Tin cậy / Bỏ tin cậy", Width = 160 };
         btnScan.Click += async (_, _) => await SafeAsync(async () =>
         {
@@ -86,7 +85,7 @@ public class MainForm : Form
     {
         var tab = new TabPage("Kết quả quét");
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40 };
-        var btnClean = new Button { Text = "Làm sạch và mở an toàn", Width = 200 };
+        var btnClean = new Button { Text = "Làm sạch và mở an toàn", Width = 200, Enabled = false };
         btnClean.Click += async (_, _) => await SafeAsync(CleanAndOpenAsync);
         bar.Controls.Add(btnClean);
         bar.Controls.Add(lblSummary);
@@ -111,11 +110,7 @@ public class MainForm : Form
         var tab = new TabPage("Cài đặt");
         var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12) };
 
-        var chkWp = new CheckBox { Text = "Ổ USB chỉ đọc (WriteProtect) - áp dụng cho lần cắm sau", AutoSize = true };
-        var chkAr = new CheckBox { Text = "Tắt AutoRun/AutoPlay mọi ổ", AutoSize = true };
-        try { chkWp.Checked = Policy.GetUsbWriteProtect(); chkAr.Checked = Policy.GetAutoRunDisabled(); } catch { }
-        chkWp.CheckedChanged += (_, _) => SafeSync(() => Policy.SetUsbWriteProtect(chkWp.Checked));
-        chkAr.CheckedChanged += (_, _) => SafeSync(() => Policy.SetAutoRunDisabled(chkAr.Checked));
+        var policyStatus = new Label { Text = "Chính sách Windows do quản trị viên thiết lập ngoài ứng dụng.", AutoSize = true };
 
         var cmbAuth = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
         cmbAuth.Items.AddRange(new object[] { "Tắt xác thực", "Windows Hello (vân tay), dự phòng mật khẩu", "Chỉ mật khẩu" });
@@ -136,7 +131,7 @@ public class MainForm : Form
 
         p.Controls.AddRange(new Control[]
         {
-            chkWp, chkAr, new Label { Text = "Xác thực (Lớp 0):", AutoSize = true, Padding = new Padding(0, 12, 0, 0) },
+            policyStatus, new Label { Text = "Xác thực (Lớp 0):", AutoSize = true, Padding = new Padding(0, 12, 0, 0) },
             cmbAuth, btnPwd, new Label { Text = "VirusTotal (tuỳ chọn):", AutoSize = true, Padding = new Padding(0, 12, 0, 0) },
             txtVt, btnVt
         });
@@ -151,40 +146,17 @@ public class MainForm : Form
         {
             _monitor.DriveArrived += d => BeginInvoke(new Action(async () => await SafeAsync(() => OnArrivalAsync(d))));
             _monitor.DriveRemoved += d => BeginInvoke(new Action(() => Log($"Đã rút {d}")));
-            _monitor.KeyboardDetected += (name, id, vp) => BeginInvoke(new Action(() => OnKeyboard(name, id, vp)));
             _monitor.Start();
             Log("Đang theo dõi USB...");
         }
         catch (Exception ex) { Log("Không khởi động được giám sát: " + ex.Message); }
     }
 
-    void OnKeyboard(string name, string deviceId, string vidPid)
+    Task OnArrivalAsync(UsbDriveInfo d)
     {
-        var trusted = (_db.GetSetting("trusted_hid") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries);
-        if (trusted.Contains(vidPid)) return;
-        Log($"CẢNH BÁO: bàn phím USB lạ {name} [{vidPid}]");
-        var ans = MessageBox.Show(
-            $"Phát hiện thiết bị bàn phím USB mới:\n{name}\nVID:PID {vidPid}\n\nĐây có phải bàn phím của bạn?\n" +
-            "Chọn 'Không' để vô hiệu hoá thiết bị (chống BadUSB).",
-            "USB Guard - nghi ngờ BadUSB", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-        if (ans == DialogResult.Yes)
-            _db.SetSetting("trusted_hid", string.Join(';', trusted.Append(vidPid)));
-        else
-        {
-            SafeSync(() => UsbMonitor.DisableDevice(deviceId));
-            Log("Đã gửi lệnh vô hiệu hoá thiết bị.");
-        }
-    }
-
-    async Task OnArrivalAsync(UsbDriveInfo d)
-    {
-        Log($"Phát hiện USB {d.Letter} - {d.Model}");
-        _currentId = _db.UpsertDevice(d.Model, d.Serial);
-        _current = d;
+        Log($"Phát hiện USB {d.Letter} - {d.Model}. Chức năng nhập tệp đang tắt ở bản nền.");
         AddOrUpdateDevice(d);
-        bool trusted = _db.IsTrusted(_currentId);
-        if (!trusted && !await AuthenticateAsync()) { Log("Xác thực thất bại: không truy cập USB."); return; }
-        await ScanDriveAsync(d);
+        return Task.CompletedTask;
     }
 
     void AddOrUpdateDevice(UsbDriveInfo d)
@@ -268,6 +240,7 @@ public class MainForm : Form
     // ---------------- Làm sạch + mở trong sandbox ----------------
     async Task CleanAndOpenAsync()
     {
+        if (!SandboxLauncher.IsAvailable) throw new InvalidOperationException("Windows Sandbox chưa khả dụng.");
         if (_current == null || _results.Count == 0) { Log("Chưa có kết quả quét."); return; }
         string outDir = Path.Combine(AppPaths.Clean, DateTime.Now.ToString("yyyyMMdd_HHmmss"));
         Directory.CreateDirectory(outDir);
@@ -289,12 +262,7 @@ public class MainForm : Form
         }
         Log($"Hoàn tất: {ok} file sạch, {skipped} file bị cách ly.");
 
-        if (SandboxLauncher.IsAvailable) SandboxLauncher.Launch(outDir);
-        else
-        {
-            Log("Máy không có Windows Sandbox (Home?), mở thư mục file sạch.");
-            Process.Start(new ProcessStartInfo("explorer.exe", outDir) { UseShellExecute = true });
-        }
+        SandboxLauncher.Launch(outDir);
     }
 
     // ---------------- Tiện ích ----------------
