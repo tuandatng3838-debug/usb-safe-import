@@ -14,6 +14,7 @@ public sealed class DemoRepository : IDisposable
     readonly string published;
     readonly string shares;
     readonly string legacyShares;
+    readonly string databasePath;
     readonly string connectionString;
     readonly FileStream writerLock;
 
@@ -30,7 +31,8 @@ public sealed class DemoRepository : IDisposable
             shares = Directory.CreateDirectory(sandboxShareRoot ?? legacyShares).FullName;
             if (File.GetAttributes(shares).HasFlag(FileAttributes.ReparsePoint))
                 throw new InvalidDataException("Thư mục xem Sandbox đã bị chuyển hướng.");
-            connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString();
+            this.databasePath = Path.GetFullPath(databasePath);
+            connectionString = new SqliteConnectionStringBuilder { DataSource = this.databasePath, Pooling = false }.ToString();
             using var db = Open();
             using var cmd = Command(db, """
                 CREATE TABLE IF NOT EXISTS demo_run (id TEXT PRIMARY KEY, time TEXT NOT NULL);
@@ -40,6 +42,7 @@ public sealed class DemoRepository : IDisposable
                     time TEXT NOT NULL, file_count INTEGER NOT NULL, status TEXT NOT NULL, requested TEXT);
                 """);
             cmd.ExecuteNonQuery();
+            DemoAudit.Initialize(db);
             ReconcileDirectories(db);
         }
         catch
@@ -66,8 +69,6 @@ public sealed class DemoRepository : IDisposable
 
     static string DirectoryFor(string parent, Guid id) => Path.Combine(parent, id.ToString("N"));
 
-    static string Now() => DateTimeOffset.UtcNow.ToString("O");
-
     internal string CreateStaging(Guid id) => Directory.CreateDirectory(DirectoryFor(staging, id)).FullName;
 
     internal void DiscardStaging(Guid id) => DeleteDirectory(DirectoryFor(staging, id));
@@ -93,18 +94,22 @@ public sealed class DemoRepository : IDisposable
         Directory.Move(DirectoryFor(staging, run.Id), export);
         // An interruption before commit leaves an orphan directory for startup reconciliation.
         using var db = Open();
-        using var txn = db.BeginTransaction();
+        using var txn = db.BeginTransaction(deferred: false);
+        string id = run.Id.ToString("N");
+        string time = DemoAudit.UtcNow();
         using var session = Command(db, "INSERT INTO demo_run VALUES ($id,$time)",
-            ("$id", run.Id.ToString("N")), ("$time", Now()));
+            ("$id", id), ("$time", time));
         session.Transaction = txn;
         session.ExecuteNonQuery();
+        DemoAudit.RecordRun(db, txn, id, time);
         foreach (var item in run.Results)
         {
             using var result = Command(db, "INSERT INTO demo_result VALUES ($id,$fixture,$input,$output,$reason)",
-                ("$id", run.Id.ToString("N")), ("$fixture", (int)item.FixtureId), ("$input", item.InputHash),
+                ("$id", id), ("$fixture", (int)item.FixtureId), ("$input", item.InputHash),
                 ("$output", item.OutputHash), ("$reason", item.Reason));
             result.Transaction = txn;
             result.ExecuteNonQuery();
+            DemoAudit.RecordDecision(db, txn, id, item);
         }
         txn.Commit();
     }
@@ -173,11 +178,18 @@ public sealed class DemoRepository : IDisposable
             }
             if (Directory.EnumerateFileSystemEntries(share).Count() != eligible.Length)
                 throw new InvalidDataException("Thư mục chia sẻ không khớp nhóm tệp đã chọn.");
+            using var txn = db.BeginTransaction(deferred: false);
+            if (ActiveLeaseId(db, txn) is not null)
+                throw new InvalidOperationException("Đóng phiên Windows Sandbox trước khi mở nhóm khác.");
             using var cmd = Command(db, """
                 INSERT INTO demo_view(id,run_id,time,file_count,status) VALUES ($id,$run,$time,$count,'Prepared')
                 """,
-                ("$id", id.ToString("N")), ("$run", expected.Id.ToString("N")), ("$time", Now()), ("$count", eligible.Length));
+                ("$id", id.ToString("N")), ("$run", expected.Id.ToString("N")),
+                ("$time", DemoAudit.UtcNow()), ("$count", eligible.Length));
+            cmd.Transaction = txn;
             cmd.ExecuteNonQuery();
+            DemoAudit.RecordView(db, txn, id.ToString("N"), "prepared");
+            txn.Commit();
             return new DemoLease(id, share, Path.Combine(leaseRoot, "view.wsb"), eligible.Select(item => item.FixtureId).ToArray());
         }
         catch
@@ -193,44 +205,67 @@ public sealed class DemoRepository : IDisposable
         return ActiveLeaseId(db);
     }
 
-    static Guid? ActiveLeaseId(SqliteConnection db)
+    static Guid? ActiveLeaseId(SqliteConnection db, SqliteTransaction? txn = null)
     {
         using var cmd = Command(db, "SELECT id FROM demo_view WHERE status IN ('Prepared','LaunchRequested') LIMIT 1");
+        cmd.Transaction = txn;
         return cmd.ExecuteScalar() is string id ? Guid.ParseExact(id, "N") : null;
     }
 
-    public void RecordLaunchRequested(Guid id) => ChangeLease(id, "LaunchRequested", remove: false);
+    public void RecordLaunchRequested(Guid id) => RecordLeaseTransition(id, "LaunchRequested", "launch-requested", remove: false);
 
-    public void RecordLaunchFailed(Guid id) => ChangeLease(id, "Failed", remove: true);
+    public void RecordLaunchFailed(Guid id) => RecordLeaseTransition(id, "Failed", "launch-failed", remove: true);
 
     internal bool TryConfirmViewClosed(Guid id, SandboxSessionState state, DateTimeOffset now)
     {
         if (state != SandboxSessionState.NoRunning) return false;
         using var db = Open();
+        using var txn = db.BeginTransaction(deferred: false);
         using var cmd = Command(db, """
             SELECT COALESCE(requested,time) FROM demo_view
             WHERE id=$id AND status IN ('Prepared','LaunchRequested')
             """, ("$id", id.ToString("N")));
+        cmd.Transaction = txn;
         if (cmd.ExecuteScalar() is not string timestamp ||
             !DateTimeOffset.TryParseExact(timestamp, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var started) ||
             now - started < SandboxStartupGrace)
             return false;
-        ChangeLease(id, "Closed", remove: true);
-        return true;
+        bool changed = ChangeLease(db, txn, id, "Closed", "closed");
+        txn.Commit();
+        if (changed) RemoveViewDirectories(id);
+        return changed;
     }
 
-    void ChangeLease(Guid id, string status, bool remove)
+    void RecordLeaseTransition(Guid id, string status, string operation, bool remove)
     {
         using var db = Open();
+        using var txn = db.BeginTransaction(deferred: false);
+        bool changed = ChangeLease(db, txn, id, status, operation);
+        txn.Commit();
+        if (changed && remove) RemoveViewDirectories(id);
+    }
+
+    static bool ChangeLease(SqliteConnection db, SqliteTransaction txn, Guid id, string status, string operation)
+    {
+        string key = id.ToString("N");
         using var cmd = Command(db, """
             UPDATE demo_view SET status=$status,
                 requested=CASE WHEN $status='LaunchRequested' THEN $now ELSE requested END
-            WHERE id=$id AND status IN ('Prepared','LaunchRequested')
-            """, ("$status", status), ("$id", id.ToString("N")), ("$now", Now()));
-        if (cmd.ExecuteNonQuery() == 0 || !remove) return;
+            WHERE id=$id AND (status='Prepared' OR ($status='Closed' AND status='LaunchRequested'))
+            """, ("$status", status), ("$id", key), ("$now", DemoAudit.UtcNow()));
+        cmd.Transaction = txn;
+        if (cmd.ExecuteNonQuery() == 0) return false;
+        DemoAudit.RecordView(db, txn, key, operation);
+        return true;
+    }
+
+    void RemoveViewDirectories(Guid id)
+    {
         DeleteDirectory(DirectoryFor(shares, id));
         if (HasLegacyShareRoot()) DeleteDirectory(DirectoryFor(legacyShares, id));
     }
+
+    internal DemoAuditCheck VerifyAudit() => DemoAudit.Verify(databasePath);
 
     public DataTable GetHistory()
     {

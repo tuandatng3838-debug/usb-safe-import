@@ -23,6 +23,12 @@ Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép ho�
 
 Khi Windows Sandbox không khởi chạy được, kết quả kiểm tra vẫn được lưu để thử mở lại. Lịch sử ghi **Đã yêu cầu mở** khi Windows nhận yêu cầu khởi chạy. Kiểm tra bằng mắt để xác nhận hai ảnh thực sự hiện trong cửa sổ Sandbox.
 
+## Kiểm tra nhật ký demo
+
+Trong **Lịch sử demo**, chọn **Kiểm tra nhật ký** để kiểm tra chuỗi SHA-256 và đối chiếu các phiên, quyết định từng tệp và trạng thái yêu cầu mở với bản ghi SQLite. Bản ghi cũ được đưa vào chuỗi tại thời điểm nâng cấp, với dấu nhận diện riêng và thời điểm gốc được giữ trong dữ liệu.
+
+Kiểm tra xác minh các bản ghi và liên kết hiện có trong cơ sở dữ liệu. Cần điểm kiểm tra được giữ độc lập để phát hiện việc xóa đồng thời phần cuối chuỗi và các bản ghi nguồn tương ứng, hoặc ghi lại toàn bộ chuỗi.
+
 ## Phạm vi và dữ liệu
 
 Ứng dụng đọc đúng ba mẫu nhúng được ghim bằng SHA-256. Worker xử lý hai mẫu PNG đã duyệt. Máy chủ đối chiếu số byte và SHA-256 của điểm ảnh rồi tạo PNG mới. SHA-256 đầu ra cũng được ghim và đối chiếu lại mỗi lần mở. Ảnh mẫu dùng RGBA8 với alpha đục. Dữ liệu demo lưu trong `%LocalAppData%\UsbGuard\Demo` và `usbguard.db`. Mỗi yêu cầu mở chỉ chia sẻ thư mục dữ liệu riêng %UserProfile%\UsbSafeImportViews\<mã lượt mở>\files. Tệp view.wsb nằm ngoài thư mục được chia sẻ. Cấu hình Windows Sandbox tắt mạng và clipboard, đồng thời gắn thư mục ở chế độ chỉ đọc.

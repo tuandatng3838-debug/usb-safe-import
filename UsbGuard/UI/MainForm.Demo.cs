@@ -295,9 +295,47 @@ public partial class MainForm
         var history = new DataGridView
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells, TabIndex = 1
         };
+        var verify = new Button { Text = "Kiểm tra nhật ký", AutoSize = true, AccessibleName = "Kiểm tra chuỗi băm lịch sử demo" };
+        var auditStatus = new Label { AutoSize = true, AccessibleName = "Kết quả kiểm tra nhật ký", Padding = new Padding(4, 6, 0, 0) };
+        var auditBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, TabIndex = 0 };
+        auditBar.Controls.AddRange([verify, auditStatus]);
         tab.Controls.Add(history);
+        tab.Controls.Add(auditBar);
+        verify.Enabled = _demoStore is not null;
+        verify.Click += async (_, _) =>
+        {
+            if (_demoStore is not { } store) return;
+            verify.Enabled = false;
+            auditStatus.Text = "Đang kiểm tra chuỗi băm…";
+            try
+            {
+                var check = await Task.Run(store.VerifyAudit);
+                if (IsDisposed) return;
+                auditStatus.Text = check.Valid
+                    ? $"{check.Events} sự kiện khớp chuỗi và dữ liệu lịch sử hiện có."
+                    : check.Issue switch
+                    {
+                        "unavailable" => "Không đọc được nhật ký kiểm toán. Thử lại.",
+                        "unaudited-source" => "Có dữ liệu lịch sử chưa được ghi vào chuỗi kiểm toán.",
+                        _ when check.Sequence is long sequence => $"Nhật ký không khớp tại sự kiện {sequence}.",
+                        _ => "Không xác minh được chuỗi băm lịch sử."
+                    };
+            }
+            catch (Exception ex)
+            {
+                if (!IsDisposed)
+                {
+                    auditStatus.Text = "Không xác minh được chuỗi băm lịch sử.";
+                    Log("Lỗi đọc nhật ký kiểm toán. " + ex.Message);
+                }
+            }
+            finally
+            {
+                if (!IsDisposed) verify.Enabled = true;
+            }
+        };
         tab.Enter += (_, _) =>
         {
             try { history.DataSource = _demoStore?.GetHistory(); }

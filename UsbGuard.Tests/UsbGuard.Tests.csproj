@@ -18,6 +18,7 @@
     <Compile Include="../UsbGuard/Core/DemoFixtureManifest.cs" Link="Core/DemoFixtureManifest.cs" />
     <Compile Include="../UsbGuard/Core/DemoImport.cs" Link="Core/DemoImport.cs" />
     <Compile Include="../UsbGuard/Core/DemoRepository.cs" Link="Core/DemoRepository.cs" />
+    <Compile Include="../UsbGuard/Core/DemoAudit.cs" Link="Core/DemoAudit.cs" />
     <Compile Include="../UsbGuard/Core/SandboxLauncher.cs" Link="Core/SandboxLauncher.cs" />
     <Compile Include="../UsbGuard/Core/SandboxSessionProbe.cs" Link="Core/SandboxSessionProbe.cs" />
     <Compile Include="../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
