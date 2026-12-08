@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using Microsoft.Data.Sqlite;
 
 namespace UsbGuard.Core;
@@ -8,13 +9,15 @@ public sealed record DemoLease(Guid Id, string SharePath, string ConfigPath, IRe
 public sealed class DemoRepository : IDisposable
 {
     const int MaxOutputBytes = 128 * 1024;
+    static readonly TimeSpan SandboxStartupGrace = TimeSpan.FromSeconds(30);
     readonly string staging;
     readonly string published;
     readonly string shares;
+    readonly string legacyShares;
     readonly string connectionString;
     readonly FileStream writerLock;
 
-    public DemoRepository(string demoRoot, string databasePath)
+    public DemoRepository(string demoRoot, string databasePath, string? sandboxShareRoot = null)
     {
         Directory.CreateDirectory(demoRoot);
         writerLock = new FileStream(Path.Combine(demoRoot, "demo.lock"), FileMode.OpenOrCreate,
@@ -23,7 +26,10 @@ public sealed class DemoRepository : IDisposable
         {
             staging = Directory.CreateDirectory(Path.Combine(demoRoot, "staging")).FullName;
             published = Directory.CreateDirectory(Path.Combine(demoRoot, "published")).FullName;
-            shares = Directory.CreateDirectory(Path.Combine(demoRoot, "views")).FullName;
+            legacyShares = Path.GetFullPath(Path.Combine(demoRoot, "views"));
+            shares = Directory.CreateDirectory(sandboxShareRoot ?? legacyShares).FullName;
+            if (File.GetAttributes(shares).HasFlag(FileAttributes.ReparsePoint))
+                throw new InvalidDataException("Thư mục xem Sandbox đã bị chuyển hướng.");
             connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath, Pooling = false }.ToString();
             using var db = Open();
             using var cmd = Command(db, """
@@ -197,7 +203,21 @@ public sealed class DemoRepository : IDisposable
 
     public void RecordLaunchFailed(Guid id) => ChangeLease(id, "Failed", remove: true);
 
-    public void ConfirmViewClosed(Guid id) => ChangeLease(id, "Closed", remove: true);
+    internal bool TryConfirmViewClosed(Guid id, SandboxSessionState state, DateTimeOffset now)
+    {
+        if (state != SandboxSessionState.NoRunning) return false;
+        using var db = Open();
+        using var cmd = Command(db, """
+            SELECT COALESCE(requested,time) FROM demo_view
+            WHERE id=$id AND status IN ('Prepared','LaunchRequested')
+            """, ("$id", id.ToString("N")));
+        if (cmd.ExecuteScalar() is not string timestamp ||
+            !DateTimeOffset.TryParseExact(timestamp, "O", CultureInfo.InvariantCulture, DateTimeStyles.None, out var started) ||
+            now - started < SandboxStartupGrace)
+            return false;
+        ChangeLease(id, "Closed", remove: true);
+        return true;
+    }
 
     void ChangeLease(Guid id, string status, bool remove)
     {
@@ -207,7 +227,9 @@ public sealed class DemoRepository : IDisposable
                 requested=CASE WHEN $status='LaunchRequested' THEN $now ELSE requested END
             WHERE id=$id AND status IN ('Prepared','LaunchRequested')
             """, ("$status", status), ("$id", id.ToString("N")), ("$now", Now()));
-        if (cmd.ExecuteNonQuery() != 0 && remove) DeleteDirectory(DirectoryFor(shares, id));
+        if (cmd.ExecuteNonQuery() == 0 || !remove) return;
+        DeleteDirectory(DirectoryFor(shares, id));
+        if (HasLegacyShareRoot()) DeleteDirectory(DirectoryFor(legacyShares, id));
     }
 
     public DataTable GetHistory()
@@ -245,8 +267,15 @@ public sealed class DemoRepository : IDisposable
         foreach (string directory in Directory.EnumerateDirectories(staging))
             if (Guid.TryParseExact(Path.GetFileName(directory), "N", out _)) DeleteDirectory(directory);
         Reconcile(db, published, "SELECT id FROM demo_run");
-        Reconcile(db, shares, "SELECT id FROM demo_view WHERE status IN ('Prepared','LaunchRequested')");
+        const string activeViews = "SELECT id FROM demo_view WHERE status IN ('Prepared','LaunchRequested')";
+        Reconcile(db, shares, activeViews);
+        if (HasLegacyShareRoot()) Reconcile(db, legacyShares, activeViews);
     }
+
+    bool HasLegacyShareRoot() =>
+        !string.Equals(shares, legacyShares, StringComparison.OrdinalIgnoreCase) &&
+        Directory.Exists(legacyShares) &&
+        !File.GetAttributes(legacyShares).HasFlag(FileAttributes.ReparsePoint);
 
     static void Reconcile(SqliteConnection db, string root, string query)
     {

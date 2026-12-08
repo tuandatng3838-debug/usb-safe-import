@@ -24,6 +24,7 @@ public partial class MainForm
     DemoRun? _demoRun;
     Guid? _demoLease;
     CancellationTokenSource? _demoOperation;
+    CancellationTokenSource? _demoSandboxCheck;
     bool _closingDemo;
     string _demoStartError = "";
 
@@ -31,7 +32,11 @@ public partial class MainForm
     {
         try
         {
-            _demoStore = new DemoRepository(Path.Combine(AppPaths.Root, "Demo"), Path.Combine(AppPaths.Root, "usbguard.db"));
+            string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!Path.IsPathFullyQualified(profile))
+                throw new IOException("Không tìm thấy thư mục hồ sơ người dùng.");
+            _demoStore = new DemoRepository(Path.Combine(AppPaths.Root, "Demo"),
+                Path.Combine(AppPaths.Root, "usbguard.db"), Path.Combine(profile, "UsbSafeImportViews"));
             _demoRun = _demoStore.Latest();
             _demoLease = _demoStore.ActiveLeaseId();
         }
@@ -70,8 +75,8 @@ public partial class MainForm
         _demoCheck.Click += async (_, _) => await CheckDemoAsync();
         _demoCancelButton.Click += (_, _) => _demoOperation?.Cancel();
         _demoChooseAgain.Click += (_, _) => ShowDemoStep(DemoStep.Files);
-        _demoOpen.Click += (_, _) => OpenDemoResults();
-        _demoCloseLease.Click += (_, _) => ConfirmDemoClosed();
+        _demoOpen.Click += async (_, _) => await OpenDemoResultsAsync();
+        _demoCloseLease.Click += async (_, _) => await ConfirmDemoClosedAsync();
 
         var body = new Panel { Dock = DockStyle.Fill };
         body.Controls.AddRange([_demoStart, _demoChoose, _demoShow]);
@@ -126,7 +131,7 @@ public partial class MainForm
     void UpdateDemoButtons()
     {
         int count = _demoRun?.Results.Count(item => item.CanOpen) ?? 0;
-        bool ready = _demoStore is not null && _demoOperation is null;
+        bool ready = _demoStore is not null && _demoOperation is null && _demoSandboxCheck is null;
         _demoUse.Enabled = ready;
         _demoResume.Enabled = ready && _demoRun is not null;
         _demoFiles.Enabled = ready;
@@ -141,7 +146,7 @@ public partial class MainForm
 
     async Task CheckDemoAsync()
     {
-        if (_demoStore is null || _demoOperation is not null) return;
+        if (_demoStore is null || _demoOperation is not null || _demoSandboxCheck is not null) return;
         var selection = _demoFiles.CheckedIndices.Cast<int>().Select(index => (DemoFixtureId)index).ToArray();
         if (selection.Length == 0) return;
         using var stop = new CancellationTokenSource();
@@ -171,17 +176,33 @@ public partial class MainForm
         }
     }
 
-    void OpenDemoResults()
+    async Task OpenDemoResultsAsync()
     {
-        if (_demoStore is null || _demoRun is null || _demoLease is not null) return;
-        _demoOpen.Enabled = false;
+        if (_demoStore is null || _demoRun is null || _demoLease is not null ||
+            _demoOperation is not null || _demoSandboxCheck is not null) return;
+        using var stop = new CancellationTokenSource();
+        _demoSandboxCheck = stop;
+        _demoStatus.Text = "Đang kiểm tra phiên Windows Sandbox…";
+        UpdateDemoButtons();
         try
         {
+            var initialState = await SandboxSessionProbe.CheckAsync();
+            stop.Token.ThrowIfCancellationRequested();
+            if (initialState != SandboxSessionState.NoRunning)
+            {
+                _demoStatus.Text = WaitingForSandbox(initialState);
+                return;
+            }
             var lease = _demoStore.PrepareView(_demoRun);
             _demoLease = lease.Id;
             try
             {
-                SandboxLauncher.Launch(lease);
+                var state = await SandboxLauncher.LaunchWhenIdleAsync(lease, stop.Token);
+                if (state != SandboxSessionState.NoRunning)
+                {
+                    _demoStatus.Text = WaitingForSandbox(state) + " Thư mục phiên xem được giữ lại.";
+                    return;
+                }
             }
             catch
             {
@@ -192,6 +213,7 @@ public partial class MainForm
             _demoStore.RecordLaunchRequested(lease.Id);
             _demoStatus.Text = "Đã yêu cầu mở trong Windows Sandbox. Đóng phiên xem khi hoàn tất.";
         }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception ex)
         {
             if (_demoLease is null)
@@ -215,30 +237,56 @@ public partial class MainForm
         }
         finally
         {
-            UpdateDemoButtons();
+            FinishSandboxCheck();
         }
     }
 
-    void ConfirmDemoClosed()
+    async Task ConfirmDemoClosedAsync()
     {
-        if (_demoStore is null || _demoLease is not Guid lease) return;
+        if (_demoStore is null || _demoLease is not Guid lease || _demoOperation is not null || _demoSandboxCheck is not null)
+            return;
+        using var stop = new CancellationTokenSource();
+        _demoSandboxCheck = stop;
+        _demoStatus.Text = "Đang kiểm tra phiên Windows Sandbox…";
+        UpdateDemoButtons();
         try
         {
-            if (SandboxLauncher.IsClientRunning())
+            var state = await SandboxSessionProbe.CheckAsync();
+            stop.Token.ThrowIfCancellationRequested();
+            if (state != SandboxSessionState.NoRunning)
             {
-                _demoStatus.Text = "Windows Sandbox vẫn đang chạy. Hãy đóng cửa sổ rồi xác nhận lại.";
+                _demoStatus.Text = WaitingForSandbox(state);
                 return;
             }
-            _demoStore.ConfirmViewClosed(lease);
+            if (!_demoStore.TryConfirmViewClosed(lease, state, DateTimeOffset.UtcNow))
+            {
+                _demoStatus.Text = "Chưa xác nhận được phiên xem đã đóng. Chờ một lát rồi thử lại.";
+                return;
+            }
             _demoLease = null;
             _demoStatus.Text = "Đã xác nhận đóng phiên xem.";
-            UpdateDemoButtons();
         }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         catch (Exception ex)
         {
             _demoStatus.Text = "Chưa xác nhận được phiên xem đã đóng.";
             Log("Lỗi xác nhận đóng Windows Sandbox. " + ex.Message);
         }
+        finally
+        {
+            FinishSandboxCheck();
+        }
+    }
+
+    static string WaitingForSandbox(SandboxSessionState state) => state == SandboxSessionState.Running
+        ? "Windows Sandbox đang chạy. Đóng cửa sổ rồi thử lại."
+        : "Chưa xác minh được trạng thái Windows Sandbox. Đóng cửa sổ Sandbox rồi thử lại.";
+
+    void FinishSandboxCheck()
+    {
+        _demoSandboxCheck = null;
+        if (_closingDemo) Close();
+        else UpdateDemoButtons();
     }
 
     TabPage BuildDemoHistoryTab()
@@ -260,10 +308,11 @@ public partial class MainForm
 
     bool StopDemo()
     {
-        if (_demoOperation is not null)
+        if (_demoOperation is not null || _demoSandboxCheck is not null)
         {
             _closingDemo = true;
-            _demoOperation.Cancel();
+            _demoOperation?.Cancel();
+            _demoSandboxCheck?.Cancel();
             return false;
         }
         _demoStore?.Dispose();

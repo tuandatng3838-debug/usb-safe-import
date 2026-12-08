@@ -15,27 +15,19 @@ public static class SandboxLauncher
     public static bool IsAvailable =>
         File.Exists(Executable);
 
-    public static bool IsClientRunning()
+    internal static async Task<SandboxSessionState> LaunchWhenIdleAsync(DemoLease lease, CancellationToken cancel)
     {
-        foreach (string name in new[] { "WindowsSandbox", "WindowsSandboxClient" })
-        {
-            var clients = Process.GetProcessesByName(name);
-            foreach (var client in clients) client.Dispose();
-            if (clients.Length > 0) return true;
-        }
-        return false;
-    }
-
-    public static void Launch(DemoLease lease)
-    {
+        var state = await SandboxSessionProbe.CheckAsync().ConfigureAwait(false);
+        cancel.ThrowIfCancellationRequested();
+        if (state != SandboxSessionState.NoRunning) return state;
         if (!IsAvailable) throw new InvalidOperationException("Windows Sandbox chưa khả dụng.");
-        if (IsClientRunning()) throw new InvalidOperationException("Đóng Windows Sandbox trước khi mở nhóm tệp.");
         if (!Directory.Exists(lease.SharePath)) throw new DirectoryNotFoundException("Không có thư mục để xem.");
         File.WriteAllText(lease.ConfigPath, BuildConfiguration(lease.SharePath, lease.Fixtures));
         var start = new ProcessStartInfo(Executable) { UseShellExecute = false };
         start.ArgumentList.Add(lease.ConfigPath);
         using var process = Process.Start(start)
             ?? throw new InvalidOperationException("Không gửi được yêu cầu mở Windows Sandbox.");
+        return SandboxSessionState.NoRunning;
     }
 
     public static string BuildConfiguration(string cleanFolder, IReadOnlyList<DemoFixtureId> pictures)

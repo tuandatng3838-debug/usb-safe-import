@@ -39,14 +39,20 @@ public class DemoRepositoryTests : IDisposable
             share = lease.SharePath;
         }
 
-        using var restart = Open();
+        string mappedRoot = Path.Combine(root, "mapped");
+        using var restart = new DemoRepository(root, Database, mappedRoot);
         Assert.Equal(leaseId, restart.ActiveLeaseId());
         Assert.True(Directory.Exists(share));
-        restart.ConfirmViewClosed(leaseId);
+        Assert.False(restart.TryConfirmViewClosed(leaseId, SandboxSessionState.Running, DateTimeOffset.UtcNow.AddMinutes(1)));
+        Assert.False(restart.TryConfirmViewClosed(leaseId, SandboxSessionState.Unknown, DateTimeOffset.UtcNow.AddMinutes(1)));
+        Assert.False(restart.TryConfirmViewClosed(leaseId, SandboxSessionState.NoRunning, DateTimeOffset.UtcNow));
+        Assert.True(Directory.Exists(share));
+        Assert.True(restart.TryConfirmViewClosed(leaseId, SandboxSessionState.NoRunning, DateTimeOffset.UtcNow.AddMinutes(1)));
         Assert.Null(restart.ActiveLeaseId());
         Assert.False(Directory.Exists(share));
         var next = restart.PrepareView(restart.Latest()!);
         Assert.NotEqual(leaseId, next.Id);
+        Assert.Equal(mappedRoot, Directory.GetParent(Directory.GetParent(next.SharePath)!.FullName)!.FullName);
         restart.RecordLaunchFailed(next.Id);
         Assert.Null(restart.ActiveLeaseId());
         Assert.Equal(2, restart.Latest()!.Results.Count(result => result.CanOpen));
@@ -110,7 +116,8 @@ public class DemoRepositoryTests : IDisposable
             Assert.Null(repo.Latest());
             Assert.Single(Directory.GetDirectories(Path.Combine(root, "published")));
         }
-        using var restart = Open();
+        string mappedRoot = Path.Combine(root, "mapped");
+        using var restart = new DemoRepository(root, Database, mappedRoot);
         Assert.Null(restart.Latest());
         Assert.Empty(Directory.GetDirectories(Path.Combine(root, "published")));
     }
