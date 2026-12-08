@@ -16,7 +16,7 @@ hooks:
     git -c safe.directory=/mnt/d/ai_located/projectUSB clone --no-local -- /mnt/d/ai_located/projectUSB .
 agent:
   max_concurrent_agents: 1
-  max_turns: 8
+  max_turns: 1
 codex:
   command: codex -c 'model="gpt-6.2-sol"' -c 'model_reasoning_effort="medium"' app-server
   approval_policy: never
@@ -34,7 +34,8 @@ Read the checkout's repository guidance and the workspace rules in
 Windows target uses .NET SDK 8.0.428. Record Windows-only checks that require
 the Windows runner or lab. Keep work in the issue checkout for review.
 
-Astra coordinates implementation and an independent review. Return the local
-commit, verification results, and any blocker. Leave GitHub issue state,
+Astra coordinates implementation and an independent review. Use one turn,
+keep command output focused, and stop after a verified local commit or a
+specific blocker. Return the commit and verification results. Leave GitHub issue state,
 remote pushes, and merging to the maintainer. Keep demo intake restricted to
 the pinned fixtures and keep host policy changes out of automated runs.
