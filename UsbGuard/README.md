@@ -25,6 +25,10 @@ Khi Windows Sandbox không khởi chạy được, kết quả kiểm tra vẫn 
 
 ## Phạm vi và dữ liệu
 
-Ứng dụng đọc đúng ba mẫu nhúng được ghim bằng SHA-256. Worker xử lý hai mẫu PNG đã duyệt. Máy chủ đối chiếu số byte và SHA-256 của điểm ảnh rồi tạo PNG mới. SHA-256 đầu ra cũng được ghim và đối chiếu lại mỗi lần mở. Ảnh mẫu dùng RGBA8 với alpha đục. Dữ liệu demo lưu trong `%LocalAppData%\UsbGuard\Demo` và `usbguard.db`. Mỗi yêu cầu mở có thư mục riêng chỉ chứa nhóm đầu ra được phép xem. Cấu hình Windows Sandbox tắt mạng và clipboard, đồng thời gắn thư mục ở chế độ chỉ đọc.
+Ứng dụng đọc đúng ba mẫu nhúng được ghim bằng SHA-256. Worker xử lý hai mẫu PNG đã duyệt. Máy chủ đối chiếu số byte và SHA-256 của điểm ảnh rồi tạo PNG mới. SHA-256 đầu ra cũng được ghim và đối chiếu lại mỗi lần mở. Ảnh mẫu dùng RGBA8 với alpha đục. Dữ liệu demo lưu trong `%LocalAppData%\UsbGuard\Demo` và `usbguard.db`. Mỗi yêu cầu mở chỉ chia sẻ thư mục dữ liệu riêng %UserProfile%\UsbSafeImportViews\<mã lượt mở>\files. Tệp view.wsb nằm ngoài thư mục được chia sẻ. Cấu hình Windows Sandbox tắt mạng và clipboard, đồng thời gắn thư mục ở chế độ chỉ đọc.
 
-Mốc này dành cho mẫu cố định. Nghiệm thu trên máy đích còn cần xác nhận Windows Sandbox hiện cả hai ảnh, thư mục chia sẻ chỉ đọc, mạng và clipboard đã tắt, và thao tác đóng phiên rồi mở lại hoạt động. Ca USB thật và cô lập Worker bằng AppContainer thuộc các bước nghiệm thu riêng.
+## Kết quả thử trên Windows 11 Enterprise
+
+Ngày 08/12/2026, bản Release với hotfix a23d000 hiển thị đúng hai ảnh trong Windows Sandbox 0.8.114.0. Tệp giả bị từ chối. Phép thử trong guest xác nhận có đúng hai ảnh trong thư mục được chia sẻ, thao tác ghi bị từ chối và không có tuyến IPv4 mặc định. Cấu hình đặt ClipboardRedirection thành Disable, còn ca sao chép giữa guest và host chưa chạy. Khi đã có một phiên Sandbox, ứng dụng giữ kết quả và chờ xác nhận đóng phiên. Sau khi đóng phiên cũ, nút mở hoạt động lại.
+
+Nghiệm thu USB vật lý, Group Policy và AppContainer của Worker vẫn đang chờ.
