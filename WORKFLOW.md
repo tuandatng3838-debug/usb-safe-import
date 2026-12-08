@@ -34,8 +34,16 @@ Read the checkout's repository guidance and the workspace rules in
 Windows target uses .NET SDK 8.0.428. Record Windows-only checks that require
 the Windows runner or lab. Keep work in the issue checkout for review.
 
-Astra coordinates implementation and an independent review. Use one turn,
-keep command output focused, and stop after a verified local commit or a
-specific blocker. Return the commit and verification results. Leave GitHub issue state,
-remote pushes, and merging to the maintainer. Keep demo intake restricted to
-the pinned fixtures and keep host policy changes out of automated runs.
+The issue and its checkout carry the handoff between roles:
+
+1. Astra sets the acceptance criteria and marks the issue `symphony-ready`.
+2. The implementation agent works for one turn. It hands off the local commit
+   or exact changed paths, test commands and outcomes, and any blocker.
+3. Astra changes the issue to `symphony-review` and assigns an independent QA
+   agent to inspect the same snapshot. QA reports pass, a specific failure,
+   or a test that still needs the Windows lab. Astra requeues only the failed
+   acceptance items. The maintainer integrates after review.
+
+This run performs the implementation role. Keep command output focused and
+leave labels, pushes, and merges to the maintainer. Keep demo intake restricted
+to pinned fixtures and keep host policy changes out of automated runs.
