@@ -11,5 +11,26 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
     <PackageReference Include="System.Management" Version="8.0.0" />
+    <ProjectReference Include="../UsbGuard.Worker/UsbGuard.Worker.csproj" ReferenceOutputAssembly="false" />
+    <EmbeddedResource Include="DemoFixtures/*.png" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
   </ItemGroup>
+  <Target Name="CollectDemoWorkerFiles">
+    <MSBuild Projects="../UsbGuard.Worker/UsbGuard.Worker.csproj" Targets="GetDemoWorkerFiles"
+             Properties="Configuration=$(Configuration)"
+             RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishSingleFile;PublishTrimmed">
+      <Output TaskParameter="TargetOutputs" ItemName="_DemoWorkerFiles" />
+    </MSBuild>
+  </Target>
+  <Target Name="CopyDemoWorker" AfterTargets="Build" DependsOnTargets="CollectDemoWorkerFiles">
+    <Copy SourceFiles="@(_DemoWorkerFiles)" DestinationFolder="$(TargetDir)Worker" SkipUnchangedFiles="true" />
+  </Target>
+  <Target Name="PublishDemoWorker" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CollectDemoWorkerFiles">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="@(_DemoWorkerFiles)">
+        <RelativePath>Worker/%(Filename)%(Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

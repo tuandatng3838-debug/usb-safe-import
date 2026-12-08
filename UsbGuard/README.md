@@ -1,23 +1,30 @@
-# USB Guard (C# / .NET 8, WinForms)
+# USB Guard
 
-Hệ thống 3 lớp + xác thực: Lớp 0 (Windows Hello / mật khẩu) → Lớp 1 (giám sát USB, chống BadUSB, read-only)
-→ Lớp 2 (quét heuristic + VirusTotal, CDR cho Office/PDF/ảnh) → Lớp 3 (Windows Sandbox, không mạng, chỉ đọc).
+Demo WinForms dùng SDK .NET 8.0.428 và ba tệp mẫu đi kèm ứng dụng. Có thể chạy ba bước demo mà không cần cắm USB. Mục **Quản lý USB** hiển thị thiết bị Windows và quyết định của ứng dụng.
 
-## Build & chạy
-Yêu cầu: Windows 10/11, .NET 8 SDK, Visual Studio 2022 (hoặc `dotnet`).
+## Build và chạy
 
-    dotnet restore
-    dotnet build -c Release
-    dotnet run            # app tự xin quyền Administrator (manifest)
+Chạy từ thư mục gốc của mã nguồn trên Windows.
 
-## Kiểm thử
-- EICAR: tạo file .txt chứa chuỗi EICAR trên USB → phải báo "Nguy hiểm".
-- Word có macro (.docm) → sau CDR ra .docx không còn vbaProject.bin.
-- Windows Sandbox: bật trong "Turn Windows features on or off" (chỉ Win Pro/Enterprise/Education).
+```powershell
+dotnet build UsbGuard/UsbGuard.csproj -c Release
+dotnet test UsbGuard.Tests/UsbGuard.Tests.csproj -c Release
+dotnet run --project UsbGuard/UsbGuard.csproj -c Release --no-build
+```
 
-## Dữ liệu
-%LocalAppData%\UsbGuard\ : usbguard.db (SQLite), Clean\ (file sạch), session.wsb.
+Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép hoặc phát hành bản build. Windows Sandbox cần khả dụng trên máy demo để dùng nút mở.
 
-## Việc còn lại
-- Engine Defender (`IScanEngine`), hash chain cho nhật ký, chế độ xác thực 2 bước (Hello + mật khẩu), unit test.
-- Xuất báo cáo PDF, đóng gói installer.
+## Thử demo
+
+1. Trong **Demo an toàn**, chọn **Dùng USB mẫu**.
+2. Giữ ba tệp được chọn và bấm **Kiểm tra tệp**.
+3. Kiểm tra `gold-circle.png` và `green-square.png` có nhãn **Có thể mở**. Tệp `text-fake.png` có nhãn **Không thể mở** vì sai chữ ký PNG. Bấm **Mở 2 tệp** để gửi yêu cầu xem hai ảnh trong Windows Sandbox. Trình xem ảnh chạy bên trong Sandbox.
+4. Xem kết quả và SHA-256 trong **Lịch sử demo**. Khi xem xong, đóng toàn bộ cửa sổ Windows Sandbox rồi chọn **Xác nhận Sandbox đã đóng** trong ứng dụng.
+
+Khi Windows Sandbox không khởi chạy được, kết quả kiểm tra vẫn được lưu để thử mở lại. Lịch sử ghi **Đã yêu cầu mở** khi Windows nhận yêu cầu khởi chạy. Kiểm tra bằng mắt để xác nhận hai ảnh thực sự hiện trong cửa sổ Sandbox.
+
+## Phạm vi và dữ liệu
+
+Ứng dụng đọc đúng ba mẫu nhúng được ghim bằng SHA-256. Worker xử lý hai mẫu PNG đã duyệt. Máy chủ đối chiếu số byte và SHA-256 của điểm ảnh rồi tạo PNG mới. SHA-256 đầu ra cũng được ghim và đối chiếu lại mỗi lần mở. Ảnh mẫu dùng RGBA8 với alpha đục. Dữ liệu demo lưu trong `%LocalAppData%\UsbGuard\Demo` và `usbguard.db`. Mỗi yêu cầu mở có thư mục riêng chỉ chứa nhóm đầu ra được phép xem. Cấu hình Windows Sandbox tắt mạng và clipboard, đồng thời gắn thư mục ở chế độ chỉ đọc.
+
+Mốc này dành cho mẫu cố định. Nghiệm thu trên máy đích còn cần xác nhận Windows Sandbox hiện cả hai ảnh, thư mục chia sẻ chỉ đọc, mạng và clipboard đã tắt, và thao tác đóng phiên rồi mở lại hoạt động. Ca USB thật và cô lập Worker bằng AppContainer thuộc các bước nghiệm thu riêng.

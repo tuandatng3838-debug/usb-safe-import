@@ -1,0 +1,164 @@
+using System.Data;
+using System.Text;
+using System.Xml.Linq;
+using Microsoft.Data.Sqlite;
+using UsbGuard.Core;
+using Xunit;
+
+namespace UsbGuard.Tests;
+
+public class DemoRepositoryTests : IDisposable
+{
+    readonly string root = Path.Combine(Path.GetTempPath(), "UsbGuard-demo-test-" + Guid.NewGuid().ToString("N"));
+
+    string Database => Path.Combine(root, "test.db");
+    DemoRepository Open() => new(root, Database);
+
+    static DemoImport Import(DemoRepository repo) =>
+        new(repo, (_, input, _) => Task.FromResult(DemoFixtureTests.InflatePixels(input)));
+
+    [Fact]
+    public async Task LaunchUsesOnlyTwoVerifiedFilesAndRestartsWithPendingLease()
+    {
+        Guid leaseId;
+        string share;
+        using (var repo = Open())
+        {
+            var run = await Import(repo).RunAsync(Enum.GetValues<DemoFixtureId>(), CancellationToken.None);
+            Assert.Equal(2, run.Results.Count(result => result.CanOpen));
+            Assert.Equal("Chữ ký PNG không hợp lệ.", run.Results.Single(r => r.FixtureId == DemoFixtureId.TextFake).Reason);
+            var lease = repo.PrepareView(run);
+            Assert.Equal(new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare }, lease.Fixtures);
+            Assert.Equal(new[] { "gold-circle.png", "green-square.png" },
+                Directory.GetFiles(lease.SharePath).Select(Path.GetFileName).Order().ToArray());
+            Assert.Throws<InvalidOperationException>(() => repo.PrepareView(run));
+            repo.RecordLaunchRequested(lease.Id);
+            string[] states = repo.GetHistory().Rows.Cast<DataRow>().Select(row => (string)row["Windows Sandbox"]).ToArray();
+            Assert.Equal(new[] { "Đã yêu cầu mở", "Đã yêu cầu mở", "" }, states);
+            leaseId = lease.Id;
+            share = lease.SharePath;
+        }
+
+        using var restart = Open();
+        Assert.Equal(leaseId, restart.ActiveLeaseId());
+        Assert.True(Directory.Exists(share));
+        restart.ConfirmViewClosed(leaseId);
+        Assert.Null(restart.ActiveLeaseId());
+        Assert.False(Directory.Exists(share));
+        var next = restart.PrepareView(restart.Latest()!);
+        Assert.NotEqual(leaseId, next.Id);
+        restart.RecordLaunchFailed(next.Id);
+        Assert.Null(restart.ActiveLeaseId());
+        Assert.Equal(2, restart.Latest()!.Results.Count(result => result.CanOpen));
+    }
+
+    [Fact]
+    public async Task RejectedSameCountSwapKeepsTheDisplayedGroupIdentity()
+    {
+        using var repo = Open();
+        var run = await Import(repo).RunAsync([DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare], CancellationToken.None);
+        string export = Path.Combine(root, "published", run.Id.ToString("N"));
+        string green = Path.Combine(export, "green-square.png");
+        byte[] greenBytes = File.ReadAllBytes(green);
+        File.Delete(green);
+        var displayed = repo.Reload(run.Id);
+        Assert.Equal(DemoFixtureId.GoldCircle, Assert.Single(displayed.Results, item => item.CanOpen).FixtureId);
+        File.Delete(Path.Combine(export, "gold-circle.png"));
+        File.WriteAllBytes(green, greenBytes);
+        Assert.Throws<InvalidDataException>(() => repo.PrepareView(displayed));
+        Assert.Null(repo.ActiveLeaseId());
+    }
+
+    [Fact]
+    public async Task OutputAndDatabaseTamperingCannotMakeAnUnlistedFileOpenable()
+    {
+        using var repo = Open();
+        var run = await Import(repo).RunAsync([DemoFixtureId.GoldCircle], CancellationToken.None);
+        byte[] changed = await DemoFixtures.ReadAsync(DemoFixtures.Get(DemoFixtureId.GreenSquare), CancellationToken.None);
+        string output = Path.Combine(root, "published", run.Id.ToString("N"), "gold-circle.png");
+        File.WriteAllBytes(output, changed);
+        using (var db = new SqliteConnection($"Data Source={Database};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE demo_result SET output_hash=$hash";
+            command.Parameters.AddWithValue("$hash", DemoFixtureManifest.Hash(changed));
+            command.ExecuteNonQuery();
+        }
+        Assert.False(Assert.Single(repo.Reload(run.Id).Results).CanOpen);
+        Assert.Throws<InvalidDataException>(() => repo.PrepareView(run));
+        Assert.Null(repo.ActiveLeaseId());
+    }
+
+    [Fact]
+    public async Task FailedDatabaseTransactionLeavesNoPublishedResultAfterRestart()
+    {
+        using (var repo = Open())
+        {
+            using (var db = new SqliteConnection($"Data Source={Database};Pooling=False"))
+            {
+                db.Open();
+                using var trigger = db.CreateCommand();
+                trigger.CommandText = """
+                    CREATE TRIGGER fail_second_fixture BEFORE INSERT ON demo_result
+                    WHEN NEW.fixture = 1 BEGIN SELECT RAISE(ABORT, 'fixture save failure'); END
+                    """;
+                trigger.ExecuteNonQuery();
+            }
+            await Assert.ThrowsAsync<SqliteException>(() => Import(repo)
+                .RunAsync([DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare], CancellationToken.None));
+            Assert.Null(repo.Latest());
+            Assert.Single(Directory.GetDirectories(Path.Combine(root, "published")));
+        }
+        using var restart = Open();
+        Assert.Null(restart.Latest());
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "published")));
+    }
+
+    [Fact]
+    public async Task CancelledBatchAndBadWorkerResultsAreNeverOpenable()
+    {
+        using var repo = Open();
+        int calls = 0;
+        using var stop = new CancellationTokenSource();
+        var cancelled = new DemoImport(repo, (_, input, _) =>
+        {
+            calls++;
+            stop.Cancel();
+            return Task.FromResult(DemoFixtureTests.InflatePixels(input));
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            cancelled.RunAsync([DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare], stop.Token));
+        Assert.Equal(1, calls);
+        Assert.Null(repo.Latest());
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "staging")));
+        var wrong = new DemoImport(repo, (_, _, _) => Task.FromResult(new byte[96 * 96 * 4]));
+        var run = await wrong.RunAsync([DemoFixtureId.GoldCircle], CancellationToken.None);
+        Assert.False(Assert.Single(run.Results).CanOpen);
+        Assert.Throws<InvalidDataException>(() => repo.PrepareView(run));
+    }
+
+    [Fact]
+    public void SandboxConfigurationMapsOneReadOnlyGroupAndOpensOnlyItsPngs()
+    {
+        string path = Path.Combine(root, "one & two");
+        var config = XDocument.Parse(SandboxLauncher.BuildConfiguration(path, [DemoFixtureId.GoldCircle]));
+        Assert.Equal("Disable", (string?)config.Root!.Element("Networking"));
+        Assert.Equal("Disable", (string?)config.Root.Element("ClipboardRedirection"));
+        var map = Assert.Single(config.Descendants("MappedFolder"));
+        Assert.Equal("true", (string?)map.Element("ReadOnly"));
+        Assert.Equal(path, (string?)map.Element("HostFolder"));
+        string command = Assert.Single(config.Descendants("Command")).Value;
+        string script = Encoding.Unicode.GetString(Convert.FromBase64String(command.Split(' ')[^1]));
+        Assert.Contains("gold-circle.png", script);
+        Assert.DoesNotContain("green-square.png", script);
+        Assert.DoesNotContain("text-fake.png", script);
+        Assert.Contains("PictureBox", script);
+        Assert.Throws<InvalidDataException>(() => SandboxLauncher.BuildConfiguration(path, [DemoFixtureId.TextFake]));
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+}

@@ -1,0 +1,32 @@
+using System.Security.Cryptography;
+
+namespace UsbGuard.Core;
+
+public enum DemoFixtureId { GoldCircle, GreenSquare, TextFake }
+
+public sealed record DemoFixture(DemoFixtureId Id, string Name, string InputHash,
+    int Width, int Height, string? PixelHash, string? OutputHash)
+{
+    public int PixelByteCount => checked(Width * Height * 4);
+    public bool IsKnownInput(ReadOnlySpan<byte> bytes) => DemoFixtureManifest.Hash(bytes) == InputHash;
+}
+
+public static class DemoFixtureManifest
+{
+    public static DemoFixture Get(DemoFixtureId id) => id switch
+    {
+        DemoFixtureId.GoldCircle => new(id, "gold-circle.png",
+            "5EB32AAA0AEA7ABA486B25EF8E7522DA01ED3FE10AEE62D68A908B53AABEFAD8", 96, 96,
+            "16987A6E78C3B4F8AAB6631B1D5BDB933C95EB7A99AB2E315604BF0C95B0437D",
+            "736675F5F17D0D072E2CE86B704EB8A0ACDA1F87821119E22E6B4A7C15E134C1"),
+        DemoFixtureId.GreenSquare => new(id, "green-square.png",
+            "B71EC64673F1A342F0F5DF8FD6633197C00E9327ACF9268C40B865A1D94841CB", 96, 96,
+            "C7E4FA424C228EBCE53FCB67F6BBD7C04F1A92EDF894D2BB03479083639718A8",
+            "41CF605EBA27AF9F281D59084B5D9884316F167640531E0E32498B548B7E2EA3"),
+        DemoFixtureId.TextFake => new(id, "text-fake.png",
+            "2CF6813CE2B0E5F89CFAB1214639C90E3EB6FC7F2BB589808948A5B2BB504535", 0, 0, null, null),
+        _ => throw new ArgumentOutOfRangeException(nameof(id))
+    };
+
+    public static string Hash(ReadOnlySpan<byte> bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+}

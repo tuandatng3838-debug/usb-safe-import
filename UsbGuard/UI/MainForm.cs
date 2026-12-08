@@ -7,7 +7,6 @@ public partial class MainForm : Form
     readonly Database _db = new();
     readonly Authenticator _auth;
 
-    readonly ListView lvResults = MakeList("Mức", "Tệp", "Lý do", "SHA-256");
     readonly DataGridView grid = new()
     {
         Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
@@ -17,7 +16,6 @@ public partial class MainForm : Form
     {
         Multiline = true, ReadOnly = true, Dock = DockStyle.Bottom, Height = 110, ScrollBars = ScrollBars.Vertical
     };
-    readonly Label lblSummary = new() { AutoSize = true, Padding = new Padding(8, 8, 0, 0) };
     readonly TabControl tabs = new() { Dock = DockStyle.Fill };
 
     public MainForm()
@@ -27,15 +25,20 @@ public partial class MainForm : Form
         Text = "USB Guard - kiểm soát và mở file USB an toàn";
         Width = 980; Height = 640; StartPosition = FormStartPosition.CenterScreen;
 
+        tabs.TabPages.Add(BuildDemoTab());
         tabs.TabPages.Add(BuildDevicesTab());
-        tabs.TabPages.Add(BuildResultsTab());
+        tabs.TabPages.Add(BuildDemoHistoryTab());
         tabs.TabPages.Add(BuildHistoryTab());
         tabs.TabPages.Add(BuildSettingsTab());
         Controls.Add(tabs);
         Controls.Add(txtLog);
 
         Shown += async (_, _) => await StartMonitoringAsync();
-        FormClosing += (_, _) => StopDeviceMonitoring();
+        FormClosing += (_, e) =>
+        {
+            if (StopDemo()) StopDeviceMonitoring();
+            else e.Cancel = true;
+        };
     }
 
     // ---------------- UI ----------------
@@ -44,16 +47,6 @@ public partial class MainForm : Form
         var lv = new ListView { Dock = DockStyle.Fill, View = View.Details, FullRowSelect = true, GridLines = true };
         foreach (var c in cols) lv.Columns.Add(c, c == "SHA-256" ? 220 : 160);
         return lv;
-    }
-
-    TabPage BuildResultsTab()
-    {
-        var tab = new TabPage("Kết quả quét");
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40 };
-        bar.Controls.Add(lblSummary);
-        tab.Controls.Add(lvResults);
-        tab.Controls.Add(bar);
-        return tab;
     }
 
     TabPage BuildHistoryTab()
