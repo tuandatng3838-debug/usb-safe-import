@@ -22,5 +22,7 @@
     <Compile Include="../UsbGuard/Core/SandboxSessionProbe.cs" Link="Core/SandboxSessionProbe.cs" />
     <Compile Include="../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
     <EmbeddedResource Include="../UsbGuard/DemoFixtures/*.png" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <Compile Include="../UsbGuard/Core/Helper/HelperAuthorization.cs" Link="Core/Helper/HelperAuthorization.cs" />
+    <Compile Include="../UsbGuard/Core/Helper/HelperTransactions.cs" Link="Core/Helper/HelperTransactions.cs" />
   </ItemGroup>
 </Project>
