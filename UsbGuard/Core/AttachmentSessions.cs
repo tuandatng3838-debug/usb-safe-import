@@ -1,0 +1,57 @@
+namespace UsbGuard.Core;
+
+/// <summary>Tracks mounted volumes and one-time approvals on the UI thread.</summary>
+public sealed class AttachmentSessions
+{
+    readonly Dictionary<string, DeviceSnapshot> current = new(StringComparer.OrdinalIgnoreCase);
+    readonly HashSet<Guid> allowedOnce = new();
+
+    public IReadOnlyList<DeviceSnapshot> Refresh(IEnumerable<DeviceSnapshot> volumes)
+    {
+        var next = new Dictionary<string, DeviceSnapshot>(StringComparer.OrdinalIgnoreCase);
+        foreach (var volume in volumes)
+        {
+            if (volume.VolumeRoot is not string root) continue;
+
+            Guid session = current.TryGetValue(root, out var previous) && Matches(previous, volume)
+                ? previous.SessionId
+                : Guid.NewGuid();
+            next.Add(root, volume with { SessionId = session });
+        }
+
+        current.Clear();
+        foreach (var (root, volume) in next) current.Add(root, volume);
+
+        var live = current.Values.Where(volume => volume.VolumeReadable).Select(volume => volume.SessionId).ToHashSet();
+        allowedOnce.IntersectWith(live);
+        return current.Values.ToArray();
+    }
+
+    public void Invalidate(string? root)
+    {
+        if (root is null)
+        {
+            current.Clear();
+            allowedOnce.Clear();
+        }
+        else if (current.Remove(root.TrimEnd('\\') + "\\", out var former))
+        {
+            allowedOnce.Remove(former.SessionId);
+        }
+    }
+
+    public bool AllowOnce(Guid session) =>
+        current.Values.Any(volume => volume.SessionId == session && volume.VolumeReadable) &&
+        allowedOnce.Add(session);
+
+    public bool HasAllowance(Guid session) => allowedOnce.Contains(session);
+
+    public bool ConsumeAllowance(Guid session) => allowedOnce.Remove(session);
+
+    public static bool Matches(DeviceSnapshot previous, DeviceSnapshot observed) =>
+        string.Equals(previous.VolumeRoot, observed.VolumeRoot, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(previous.VolumeId, observed.VolumeId, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(previous.PnpInstanceId, observed.PnpInstanceId, StringComparison.OrdinalIgnoreCase) &&
+        previous.IdentityKey == observed.IdentityKey &&
+        previous.VolumeReadable == observed.VolumeReadable;
+}

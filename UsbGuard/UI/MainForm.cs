@@ -2,13 +2,11 @@ using UsbGuard.Core;
 
 namespace UsbGuard.UI;
 
-public class MainForm : Form
+public partial class MainForm : Form
 {
     readonly Database _db = new();
-    readonly UsbMonitor _monitor = new();
     readonly Authenticator _auth;
 
-    readonly ListView lvDevices = MakeList("Ổ đĩa", "Thiết bị", "Serial", "Tin cậy");
     readonly ListView lvResults = MakeList("Mức", "Tệp", "Lý do", "SHA-256");
     readonly DataGridView grid = new()
     {
@@ -22,14 +20,10 @@ public class MainForm : Form
     readonly Label lblSummary = new() { AutoSize = true, Padding = new Padding(8, 8, 0, 0) };
     readonly TabControl tabs = new() { Dock = DockStyle.Fill };
 
-    UsbDriveInfo? _current;
-    long _currentId;
-    List<ScanResult> _results = new();
-    CancellationTokenSource? _cts;
-
     public MainForm()
     {
         _auth = new Authenticator(_db);
+        _deviceTrust = new DeviceTrustStore(Path.Combine(AppPaths.Root, "usbguard.db"));
         Text = "USB Guard - kiểm soát và mở file USB an toàn";
         Width = 980; Height = 640; StartPosition = FormStartPosition.CenterScreen;
 
@@ -40,8 +34,8 @@ public class MainForm : Form
         Controls.Add(tabs);
         Controls.Add(txtLog);
 
-        Shown += (_, _) => StartMonitoring();
-        FormClosing += (_, _) => { _cts?.Cancel(); _monitor.Dispose(); };
+        Shown += async (_, _) => await StartMonitoringAsync();
+        FormClosing += (_, _) => StopDeviceMonitoring();
     }
 
     // ---------------- UI ----------------
@@ -52,42 +46,10 @@ public class MainForm : Form
         return lv;
     }
 
-    TabPage BuildDevicesTab()
-    {
-        var tab = new TabPage("Thiết bị");
-        var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40 };
-        var btnScan = new Button { Text = "Quét ổ đã chọn", Width = 140, Enabled = false };
-        var btnTrust = new Button { Text = "Tin cậy / Bỏ tin cậy", Width = 160 };
-        btnScan.Click += async (_, _) => await SafeAsync(async () =>
-        {
-            if (_current == null) { Log("Chưa chọn ổ USB."); return; }
-            if (await AuthenticateAsync()) await ScanDriveAsync(_current);
-        });
-        btnTrust.Click += (_, _) =>
-        {
-            if (_current == null) return;
-            _db.SetTrusted(_currentId, !_db.IsTrusted(_currentId));
-            RefreshDeviceRow(_current);
-        };
-        bar.Controls.AddRange(new Control[] { btnScan, btnTrust });
-        lvDevices.SelectedIndexChanged += (_, _) =>
-        {
-            if (lvDevices.SelectedItems.Count == 0) return;
-            _current = (UsbDriveInfo)lvDevices.SelectedItems[0].Tag!;
-            _currentId = _db.UpsertDevice(_current.Model, _current.Serial);
-        };
-        tab.Controls.Add(lvDevices);
-        tab.Controls.Add(bar);
-        return tab;
-    }
-
     TabPage BuildResultsTab()
     {
         var tab = new TabPage("Kết quả quét");
         var bar = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40 };
-        var btnClean = new Button { Text = "Làm sạch và mở an toàn", Width = 200, Enabled = false };
-        btnClean.Click += async (_, _) => await SafeAsync(CleanAndOpenAsync);
-        bar.Controls.Add(btnClean);
         bar.Controls.Add(lblSummary);
         tab.Controls.Add(lvResults);
         tab.Controls.Add(bar);
@@ -139,45 +101,6 @@ public class MainForm : Form
         return tab;
     }
 
-    // ---------------- Giám sát ----------------
-    void StartMonitoring()
-    {
-        try
-        {
-            _monitor.DriveArrived += d => BeginInvoke(new Action(async () => await SafeAsync(() => OnArrivalAsync(d))));
-            _monitor.DriveRemoved += d => BeginInvoke(new Action(() => Log($"Đã rút {d}")));
-            _monitor.Start();
-            Log("Đang theo dõi USB...");
-        }
-        catch (Exception ex) { Log("Không khởi động được giám sát: " + ex.Message); }
-    }
-
-    Task OnArrivalAsync(UsbDriveInfo d)
-    {
-        Log($"Phát hiện USB {d.Letter} - {d.Model}. Chức năng nhập tệp đang tắt ở bản nền.");
-        AddOrUpdateDevice(d);
-        return Task.CompletedTask;
-    }
-
-    void AddOrUpdateDevice(UsbDriveInfo d)
-    {
-        var item = lvDevices.Items.Cast<ListViewItem>().FirstOrDefault(i => ((UsbDriveInfo)i.Tag!).Letter == d.Letter);
-        if (item == null)
-        {
-            item = new ListViewItem(new[] { d.Letter, d.Model, d.Serial, "" }) { Tag = d };
-            lvDevices.Items.Add(item);
-        }
-        item.Tag = d;
-        RefreshDeviceRow(d);
-    }
-
-    void RefreshDeviceRow(UsbDriveInfo d)
-    {
-        var item = lvDevices.Items.Cast<ListViewItem>().First(i => ((UsbDriveInfo)i.Tag!).Letter == d.Letter);
-        long id = _db.UpsertDevice(d.Model, d.Serial);
-        item.SubItems[3].Text = _db.IsTrusted(id) ? "Có" : "Không";
-    }
-
     // ---------------- Xác thực ----------------
     async Task<bool> AuthenticateAsync()
     {
@@ -200,71 +123,6 @@ public class MainForm : Form
         return false;
     }
 
-    // ---------------- Quét ----------------
-    async Task ScanDriveAsync(UsbDriveInfo d)
-    {
-        _cts?.Cancel();
-        _cts = new CancellationTokenSource();
-        lvResults.Items.Clear();
-        lblSummary.Text = "Đang quét...";
-        tabs.SelectedIndex = 1;
-
-        var scanner = new Scanner { VtKey = _db.GetSetting("vt_key") };
-        _results = await scanner.ScanAsync(d.Letter, new Progress<string>(s => Log(s)), _cts.Token);
-
-        foreach (var r in _results)
-        {
-            var item = new ListViewItem(new[]
-            {
-                r.Verdict switch { Verdict.Safe => "An toàn", Verdict.Suspicious => "Nghi ngờ", _ => "Nguy hiểm" },
-                Path.GetRelativePath(d.Letter, r.Path), r.Reason, r.Sha256
-            })
-            {
-                BackColor = r.Verdict switch
-                {
-                    Verdict.Safe => Color.FromArgb(220, 245, 220),
-                    Verdict.Suspicious => Color.FromArgb(255, 245, 200),
-                    _ => Color.FromArgb(255, 215, 215)
-                }
-            };
-            lvResults.Items.Add(item);
-            _db.AddScan(_currentId, r, "Quét");
-        }
-        int safe = _results.Count(r => r.Verdict == Verdict.Safe);
-        int sus = _results.Count(r => r.Verdict == Verdict.Suspicious);
-        int bad = _results.Count(r => r.Verdict == Verdict.Dangerous);
-        lblSummary.Text = $"{_results.Count} file: {safe} an toàn, {sus} nghi ngờ, {bad} nguy hiểm";
-        Log("Quét xong. " + lblSummary.Text);
-    }
-
-    // ---------------- Làm sạch + mở trong sandbox ----------------
-    async Task CleanAndOpenAsync()
-    {
-        if (!SandboxLauncher.IsAvailable) throw new InvalidOperationException("Windows Sandbox chưa khả dụng.");
-        if (_current == null || _results.Count == 0) { Log("Chưa có kết quả quét."); return; }
-        string outDir = Path.Combine(AppPaths.Clean, DateTime.Now.ToString("yyyyMMdd_HHmmss"));
-        Directory.CreateDirectory(outDir);
-        int ok = 0, skipped = 0;
-
-        foreach (var r in _results)
-        {
-            if (r.Verdict == Verdict.Dangerous)
-            {
-                _db.AddScan(_currentId, r, "Cách ly (không sao chép)");
-                skipped++; continue;
-            }
-            string rel = Path.GetRelativePath(_current.Letter, r.Path);
-            string targetDir = Path.Combine(outDir, Path.GetDirectoryName(rel) ?? "");
-            var (path, note) = await Cdr.SanitizeAsync(r.Path, targetDir);
-            _db.AddScan(_currentId, r, path != null ? "CDR: " + note : "Cách ly: " + note);
-            if (path != null) ok++; else skipped++;
-            Log($"{rel}: {note}");
-        }
-        Log($"Hoàn tất: {ok} file sạch, {skipped} file bị cách ly.");
-
-        SandboxLauncher.Launch(outDir);
-    }
-
     // ---------------- Tiện ích ----------------
     void Log(string s)
     {
@@ -277,11 +135,6 @@ public class MainForm : Form
         try { await f(); }
         catch (OperationCanceledException) { Log("Đã huỷ."); }
         catch (Exception ex) { Log("Lỗi: " + ex.Message); }
-    }
-
-    void SafeSync(Action a)
-    {
-        try { a(); } catch (Exception ex) { Log("Lỗi: " + ex.Message); }
     }
 
     static string? Prompt(string title, string label, bool password)

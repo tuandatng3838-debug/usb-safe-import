@@ -1,87 +1,145 @@
 using System.Management;
-using System.Text.RegularExpressions;
+using System.Runtime.InteropServices;
+using System.Text;
+using Microsoft.Win32.SafeHandles;
 
 namespace UsbGuard.Core;
 
-/// <summary>Lớp 1: theo dõi cắm/rút USB và phát hiện bàn phím lạ (BadUSB).</summary>
-public class UsbMonitor : IDisposable
+public sealed class UsbMonitor : IDisposable
 {
-    ManagementEventWatcher? _vol, _pnp;
+    ManagementEventWatcher? volumeWatcher;
+    ManagementEventWatcher? deviceWatcher;
 
-    public event Action<UsbDriveInfo>? DriveArrived;
-    public event Action<string>? DriveRemoved;
-    /// <summary>name, deviceId, "VID:PID"</summary>
-    public event Action<string, string, string>? KeyboardDetected;
+    public event Action<string?>? VolumeChanged;
+    public event Action? DevicesChanged;
 
     public void Start()
     {
-        _vol = new ManagementEventWatcher(new WqlEventQuery(
+        volumeWatcher = new ManagementEventWatcher(new WqlEventQuery(
             "SELECT * FROM Win32_VolumeChangeEvent WHERE EventType = 2 OR EventType = 3"));
-        _vol.EventArrived += async (s, e) =>
-        {
-            int type = Convert.ToInt32(e.NewEvent["EventType"]);
-            string drive = (string)e.NewEvent["DriveName"];
-            if (type == 3) { DriveRemoved?.Invoke(drive); return; }
-            await Task.Delay(1500); // chờ WMI cập nhật quan hệ ổ đĩa
-            var info = GetDriveInfo(drive);
-            if (info != null) DriveArrived?.Invoke(info);
-        };
-        _vol.Start();
+        volumeWatcher.EventArrived += (_, e) => VolumeChanged?.Invoke(e.NewEvent["DriveName"] as string);
+        volumeWatcher.Start();
 
-        _pnp = new ManagementEventWatcher(new WqlEventQuery(
-            "SELECT * FROM __InstanceCreationEvent WITHIN 2 WHERE TargetInstance ISA 'Win32_PnPEntity'"));
-        _pnp.EventArrived += (s, e) =>
-        {
-            var t = (ManagementBaseObject)e.NewEvent["TargetInstance"];
-            string id = t["DeviceID"] as string ?? "";
-            string cls = t["PNPClass"] as string ?? "";
-            string name = t["Name"] as string ?? "";
-            if (cls != "Keyboard" && !name.Contains("Keyboard", StringComparison.OrdinalIgnoreCase)) return;
-            var m = Regex.Match(id, @"VID_([0-9A-F]{4})&PID_([0-9A-F]{4})", RegexOptions.IgnoreCase);
-            if (!m.Success) return; // bàn phím PS/2 nội bộ không có VID/PID
-            KeyboardDetected?.Invoke(name, id, $"{m.Groups[1].Value}:{m.Groups[2].Value}".ToUpperInvariant());
-        };
-        _pnp.Start();
+        deviceWatcher = new ManagementEventWatcher(new WqlEventQuery(
+            "SELECT * FROM Win32_DeviceChangeEvent WHERE EventType = 1 OR EventType = 2 OR EventType = 3"));
+        deviceWatcher.EventArrived += (_, _) => DevicesChanged?.Invoke();
+        deviceWatcher.Start();
     }
 
-    /// <summary>Lấy thông tin ổ USB (null nếu không phải ổ qua cổng USB).</summary>
-    public static UsbDriveInfo? GetDriveInfo(string letter)
+    public sealed record StoragePnpNode(string PnpInstanceId, string Name, uint? ConfigurationError);
+    public sealed record Inventory(IReadOnlyList<UsbDriveInfo> Drives, IReadOnlyList<StoragePnpNode> NodesWithoutVolume);
+
+    public static Inventory Enumerate()
     {
-        letter = letter.TrimEnd('\\');
-        try
+        var drives = new List<UsbDriveInfo>();
+        foreach (var drive in DriveInfo.GetDrives())
         {
-            using var parts = new ManagementObjectSearcher(
-                $"ASSOCIATORS OF {{Win32_LogicalDisk.DeviceID='{letter}'}} WHERE AssocClass = Win32_LogicalDiskToPartition");
-            foreach (ManagementObject part in parts.Get())
+            if (drive.DriveType is not (DriveType.Fixed or DriveType.Removable)) continue;
+            if (GetDriveInfo(drive.Name) is { } info) drives.Add(info);
+        }
+
+        var mountNodes = drives.SelectMany(drive => drive.PnpAncestors)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var nodes = new List<StoragePnpNode>();
+        using var search = new ManagementObjectSearcher(
+            "SELECT PNPDeviceID, Name, ConfigManagerErrorCode, CompatibleID FROM Win32_PnPEntity WHERE Present = TRUE");
+        using var rows = search.Get();
+        foreach (ManagementObject item in rows)
+        using (item)
+        {
+            if (item["PNPDeviceID"] is not string id || mountNodes.Contains(id)) continue;
+
+            bool usbStorage = id.StartsWith(@"USBSTOR\", StringComparison.OrdinalIgnoreCase);
+            bool usbScsi = id.StartsWith(@"SCSI\Disk", StringComparison.OrdinalIgnoreCase) &&
+                UsbDeviceIdentity.FromDiskInstance(id).Vendor is not null;
+            // A blocked installation can leave only a USB mass-storage interface with no disk child.
+            bool storageInterface = id.StartsWith(@"USB\", StringComparison.OrdinalIgnoreCase) &&
+                item["CompatibleID"] is string[] ids &&
+                ids.Any(value => value.StartsWith(@"USB\Class_08", StringComparison.OrdinalIgnoreCase));
+            if (!usbStorage && !usbScsi && !storageInterface) continue;
+
+            nodes.Add(new(id, item["Name"] as string ?? "Thiết bị lưu trữ USB",
+                item["ConfigManagerErrorCode"] as uint?));
+        }
+
+        return new(drives, nodes);
+    }
+
+    public static UsbDriveInfo? GetDriveInfo(string root)
+    {
+        string letter = root.TrimEnd('\\');
+        if (letter.Length != 2 || !char.IsAsciiLetter(letter[0]) || letter[1] != ':') return null;
+        root = letter + "\\";
+        string? volumeId = GetVolumeId(root);
+
+        using var parts = new ManagementObjectSearcher(
+            $"ASSOCIATORS OF {{Win32_LogicalDisk.DeviceID='{letter}'}} WHERE AssocClass = Win32_LogicalDiskToPartition");
+        using var partRows = parts.Get();
+        foreach (ManagementObject part in partRows)
+        using (part)
+        {
+            using var disks = new ManagementObjectSearcher(
+                $"ASSOCIATORS OF {{Win32_DiskPartition.DeviceID='{part["DeviceID"]}'}} WHERE AssocClass = Win32_DiskDriveToDiskPartition");
+            using var diskRows = disks.Get();
+            foreach (ManagementObject disk in diskRows)
+            using (disk)
             {
-                using var disks = new ManagementObjectSearcher(
-                    $"ASSOCIATORS OF {{Win32_DiskPartition.DeviceID='{part["DeviceID"]}'}} WHERE AssocClass = Win32_DiskDriveToDiskPartition");
-                foreach (ManagementObject d in disks.Get())
+                string pnpInstance = disk["PNPDeviceID"] as string ?? "";
+                var identity = string.IsNullOrWhiteSpace(pnpInstance)
+                    ? default
+                    : UsbDeviceIdentity.FromDiskInstance(pnpInstance);
+                if (identity.Vendor is null &&
+                    !string.Equals(disk["InterfaceType"] as string, "USB", StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                // Verify root access without listing files, and check the mount did not change during discovery.
+                bool readable = pnpInstance.Length > 0 && volumeId is not null && CanOpenRoot(root) &&
+                    string.Equals(volumeId, GetVolumeId(root), StringComparison.OrdinalIgnoreCase);
+                string label = "";
+                if (readable)
                 {
-                    if (!string.Equals(d["InterfaceType"] as string, "USB", StringComparison.OrdinalIgnoreCase)) continue;
-                    string label = "";
-                    try { label = new DriveInfo(letter).VolumeLabel; } catch { }
-                    return new UsbDriveInfo(letter + "\\",
-                        (d["Model"] as string)?.Trim() ?? "USB",
-                        (d["SerialNumber"] as string)?.Trim() ?? "",
-                        label);
+                    try { label = new DriveInfo(root).VolumeLabel; }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
                 }
+
+                return new UsbDriveInfo((disk["Model"] as string)?.Trim() ?? "USB", label,
+                    new DeviceSnapshot(Guid.Empty, pnpInstance, identity.Vendor, identity.Product, identity.Serial,
+                        root, readable, volumeId), identity.Ancestors ?? [pnpInstance]);
             }
         }
-        catch { }
+
         return null;
     }
 
-    public static void DisableDevice(string deviceId)
+    static string? GetVolumeId(string root)
     {
-        var psi = new System.Diagnostics.ProcessStartInfo("pnputil", $"/disable-device \"{deviceId}\"")
-        { CreateNoWindow = true, UseShellExecute = false };
-        System.Diagnostics.Process.Start(psi)?.WaitForExit(5000);
+        var name = new StringBuilder(64);
+        return GetVolumeNameForVolumeMountPointW(root, name, (uint)name.Capacity) ? name.ToString() : null;
     }
+
+    static bool CanOpenRoot(string root)
+    {
+        const uint listDirectory = 0x1;
+        const uint shareReadWriteDelete = 0x7;
+        const uint openExisting = 3;
+        const uint backupSemantics = 0x02000000; // Required to open a directory handle.
+        using var handle = CreateFileW(root, listDirectory, shareReadWriteDelete, IntPtr.Zero,
+            openExisting, backupSemantics, IntPtr.Zero);
+        return !handle.IsInvalid;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    static extern bool GetVolumeNameForVolumeMountPointW(string root, StringBuilder name, uint nameLength);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    static extern SafeFileHandle CreateFileW(string path, uint desiredAccess, uint shareMode, IntPtr securityAttributes,
+        uint creationDisposition, uint flags, IntPtr templateFile);
 
     public void Dispose()
     {
-        _vol?.Stop(); _vol?.Dispose();
-        _pnp?.Stop(); _pnp?.Dispose();
+        try { volumeWatcher?.Dispose(); }
+        finally { deviceWatcher?.Dispose(); }
     }
 }

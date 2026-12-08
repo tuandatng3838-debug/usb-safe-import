@@ -4,7 +4,7 @@ public enum Verdict { Safe, Suspicious, Dangerous }
 
 public record ScanResult(string Path, string Sha256, Verdict Verdict, string Reason);
 
-public record UsbDriveInfo(string Letter, string Model, string Serial, string Label);
+public record UsbDriveInfo(string Model, string Label, DeviceSnapshot Device, IReadOnlyList<string> PnpAncestors);
 
 public static class AppPaths
 {
