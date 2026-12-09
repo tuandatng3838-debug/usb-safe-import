@@ -155,7 +155,9 @@ public partial class MainForm
         UpdateDemoButtons();
         try
         {
-            var import = new DemoImport(_demoStore, LabPngWorkerHost.RunAsync);
+            var vt = _db.GetVirusTotalSettings();
+            var import = new DemoImport(_demoStore, LabPngWorkerHost.RunAsync, VirusTotalLookup.FromSettings(vt.Mode, vt.ApiKey),
+                new FixtureScanEngine(), new DefenderScanEngine());
             _demoRun = await Task.Run(() => import.RunAsync(selection, stop.Token));
             ShowDemoStep(DemoStep.Results);
         }

@@ -80,15 +80,29 @@ public partial class MainForm : Form
             if (!string.IsNullOrEmpty(pw)) { _auth.SetPassword(pw); Log("Đã đặt mật khẩu."); }
         };
 
-        var txtVt = new TextBox { Width = 320, Text = _db.GetSetting("vt_key") ?? "", UseSystemPasswordChar = true };
-        var btnVt = new Button { Text = "Lưu VirusTotal API key", Width = 200 };
-        btnVt.Click += (_, _) => { _db.SetSetting("vt_key", txtVt.Text.Trim()); Log("Đã lưu API key."); };
+        var vt = _db.GetVirusTotalSettings();
+        var vtEnabled = new CheckBox { Text = "Tra cứu SHA-256 bằng VirusTotal", AutoSize = true, Checked = vt.Mode == "on" };
+        var vtInfo = new Label { Text = "Khi bật, SHA-256 của tệp sẽ được gửi đến VirusTotal từ lượt kiểm tra tiếp theo.", AutoSize = true };
+        var txtVt = new TextBox { Width = 320, Text = vt.ApiKey ?? "", UseSystemPasswordChar = true, PlaceholderText = "VirusTotal API key" };
+        var btnVt = new Button { Text = "Lưu cài đặt VirusTotal", Width = 200 };
+        btnVt.Click += (_, _) =>
+        {
+            string apiKey = txtVt.Text.Trim();
+            if (vtEnabled.Checked && string.IsNullOrEmpty(apiKey))
+            {
+                Log("Nhập API key trước khi bật VirusTotal.");
+                txtVt.Focus();
+                return;
+            }
+            _db.SetVirusTotalSettings(vtEnabled.Checked, apiKey);
+            Log(vtEnabled.Checked ? "Đã bật tra cứu VirusTotal." : "Đã tắt tra cứu VirusTotal.");
+        };
 
         p.Controls.AddRange(new Control[]
         {
             policyStatus, new Label { Text = "Xác thực (Lớp 0):", AutoSize = true, Padding = new Padding(0, 12, 0, 0) },
             cmbAuth, btnPwd, new Label { Text = "VirusTotal (tuỳ chọn):", AutoSize = true, Padding = new Padding(0, 12, 0, 0) },
-            txtVt, btnVt
+            vtEnabled, vtInfo, txtVt, btnVt
         });
         tab.Controls.Add(p);
         return tab;

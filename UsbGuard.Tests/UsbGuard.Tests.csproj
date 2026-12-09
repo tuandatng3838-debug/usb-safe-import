@@ -17,6 +17,9 @@
     <Compile Include="../UsbGuard/Core/DemoFixtures.cs" Link="Core/DemoFixtures.cs" />
     <Compile Include="../UsbGuard/Core/DemoFixtureManifest.cs" Link="Core/DemoFixtureManifest.cs" />
     <Compile Include="../UsbGuard/Core/DemoImport.cs" Link="Core/DemoImport.cs" />
+    <Compile Include="../UsbGuard/Core/FixtureScanEngine.cs" Link="Core/FixtureScanEngine.cs" />
+    <Compile Include="../UsbGuard/Core/DefenderScanEvidence.cs" Link="Core/DefenderScanEvidence.cs" />
+    <Compile Include="../UsbGuard/Core/VirusTotalLookup.cs" Link="Core/VirusTotalLookup.cs" />
     <Compile Include="../UsbGuard/Core/DemoRepository.cs" Link="Core/DemoRepository.cs" />
     <Compile Include="../UsbGuard/Core/DemoAudit.cs" Link="Core/DemoAudit.cs" />
     <Compile Include="../UsbGuard/Core/SandboxLauncher.cs" Link="Core/SandboxLauncher.cs" />

@@ -26,7 +26,8 @@ public class DemoRepositoryTests : IDisposable
         {
             var run = await Import(repo).RunAsync(Enum.GetValues<DemoFixtureId>(), CancellationToken.None);
             Assert.Equal(2, run.Results.Count(result => result.CanOpen));
-            Assert.Equal("Chữ ký PNG không hợp lệ.", run.Results.Single(r => r.FixtureId == DemoFixtureId.TextFake).Reason);
+            Assert.Equal("Chữ ký PNG không hợp lệ. [fixture-rules/v1: Detected]",
+                run.Results.Single(r => r.FixtureId == DemoFixtureId.TextFake).Reason);
             var lease = repo.PrepareView(run);
             Assert.Equal(new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare }, lease.Fixtures);
             Assert.Equal(new[] { "gold-circle.png", "green-square.png" },

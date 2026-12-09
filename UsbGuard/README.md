@@ -16,12 +16,16 @@ Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép ho�
 
 ## Thử demo
 
+Hai PNG mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker xử lý. Ứng dụng yêu cầu Defender xác nhận đúng bản sao quét. Khi Defender thiếu quyền, hết thời gian hoặc không trả xác nhận đọc được, ảnh sẽ có trạng thái **Không thể mở** và lý do được lưu trong **Lịch sử demo**. Phản hồi quét bằng tiếng Anh đã được kiểm chứng trên Windows 11 Enterprise.
+
 1. Trong **Demo an toàn**, chọn **Dùng USB mẫu**.
 2. Giữ ba tệp được chọn và bấm **Kiểm tra tệp**.
 3. Kiểm tra `gold-circle.png` và `green-square.png` có nhãn **Có thể mở**. Tệp `text-fake.png` có nhãn **Không thể mở** vì sai chữ ký PNG. Bấm **Mở 2 tệp** để gửi yêu cầu xem hai ảnh trong Windows Sandbox. Trình xem ảnh chạy bên trong Sandbox.
 4. Xem kết quả và SHA-256 trong **Lịch sử demo**. Khi xem xong, đóng toàn bộ cửa sổ Windows Sandbox rồi chọn **Xác nhận Sandbox đã đóng** trong ứng dụng.
 
 Khi Windows Sandbox không khởi chạy được, kết quả kiểm tra vẫn được lưu để thử mở lại. Lịch sử ghi **Đã yêu cầu mở** khi Windows nhận yêu cầu khởi chạy. Kiểm tra bằng mắt để xác nhận hai ảnh thực sự hiện trong cửa sổ Sandbox.
+
+VirusTotal mặc định tắt, kể cả khi đã có API key từ trước. Để bật, chọn **Tra cứu SHA-256 bằng VirusTotal** trong **Cài đặt** rồi lưu. Từ lượt kiểm tra tiếp theo, ứng dụng chỉ gửi SHA-256 đến API tra cứu báo cáo sau khi tệp qua các engine bắt buộc. Báo cáo đánh dấu tệp đáng ngờ hoặc độc hại sẽ chặn tệp. Trạng thái chưa có báo cáo, lỗi hoặc hết thời gian được lưu riêng trong lịch sử.
 
 ## Kiểm tra nhật ký demo
 

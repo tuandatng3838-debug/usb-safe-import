@@ -9,8 +9,18 @@ public sealed record DemoResult(DemoFixtureId FixtureId, string? InputHash, stri
 public sealed record DemoRun(Guid Id, IReadOnlyList<DemoResult> Results);
 
 public sealed class DemoImport(DemoRepository repository,
-    Func<DemoFixture, byte[], CancellationToken, Task<byte[]>> runWorker)
+    Func<DemoFixture, byte[], CancellationToken, Task<byte[]>> runWorker, params IScanEngine[] scanEngines)
 {
+    readonly IScanEngine[] engines = scanEngines.Length == 0 ? [new FixtureScanEngine()] : [..scanEngines];
+    readonly VirusTotalLookup? virusTotal;
+
+    public DemoImport(DemoRepository repository, Func<DemoFixture, byte[], CancellationToken, Task<byte[]>> runWorker)
+        : this(repository, runWorker, new FixtureScanEngine()) { }
+
+    public DemoImport(DemoRepository repository, Func<DemoFixture, byte[], CancellationToken, Task<byte[]>> runWorker,
+        VirusTotalLookup? virusTotal, params IScanEngine[] scanEngines)
+        : this(repository, runWorker, scanEngines) => this.virusTotal = virusTotal;
+
     public async Task<DemoRun> RunAsync(IEnumerable<DemoFixtureId> selection, CancellationToken cancel)
     {
         var fixtures = selection.Distinct().Select(DemoFixtures.Get).ToArray();
@@ -47,8 +57,31 @@ public sealed class DemoImport(DemoRepository repository,
         {
             return new(fixture.Id, null, null, "Tệp mẫu thiếu hoặc không khớp SHA-256.");
         }
-        if (!DemoFixtures.IsPng(snapshot))
-            return new(fixture.Id, fixture.InputHash, null, "Chữ ký PNG không hợp lệ.");
+        var input = new ScanInput(fixture.Id, fixture.InputHash, snapshot);
+        var results = new List<string>(engines.Length);
+        string AuditedReason(string reason) => $"{reason} [{string.Join("; ", results)}]";
+        foreach (var engine in engines)
+        {
+            var scan = await ScanAsync(engine, input, cancel).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            results.Add($"{engine.Name}: {scan.Status}");
+            if (scan.Status != ScanStatus.NoDetection)
+                return new(fixture.Id, fixture.InputHash, null,
+                    AuditedReason(scan.Detail ?? "Engine không xác nhận tệp đủ điều kiện xử lý."));
+        }
+
+        if (virusTotal is not null)
+        {
+            var lookup = await virusTotal.LookupAsync(input.Sha256, cancel).ConfigureAwait(false);
+            cancel.ThrowIfCancellationRequested();
+            string status = $"{VirusTotalLookup.Name}: {lookup.Status}";
+            if (lookup.Status == ScanStatus.Detected)
+            {
+                results.Add(status);
+                return new(fixture.Id, input.Sha256, null, AuditedReason(lookup.Detail!));
+            }
+            results.Add(lookup.Detail is null ? status : $"{status} ({lookup.Detail})");
+        }
 
         byte[] output;
         try
@@ -58,17 +91,37 @@ public sealed class DemoImport(DemoRepository repository,
         }
         catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
         {
-            return new(fixture.Id, fixture.InputHash, null, "Worker vượt thời gian cho phép.");
+            return new(fixture.Id, fixture.InputHash, null, AuditedReason("Worker vượt thời gian cho phép."));
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception)
         {
-            return new(fixture.Id, fixture.InputHash, null, "Worker lỗi hoặc kết quả khác mẫu đã duyệt.");
+            return new(fixture.Id, fixture.InputHash, null, AuditedReason("Worker lỗi hoặc kết quả khác mẫu đã duyệt."));
         }
 
         string path = Path.Combine(staging, fixture.Name);
         string expectedHash = DemoFixtureManifest.Hash(output);
         await File.WriteAllBytesAsync(path, output, cancel).ConfigureAwait(false);
         repository.ReadVerified(path, fixture.Id, expectedHash);
-        return new(fixture.Id, fixture.InputHash, expectedHash, "PNG đã tạo lại và xác minh điểm ảnh.");
+        return new(fixture.Id, fixture.InputHash, expectedHash, AuditedReason("PNG đã tạo lại và xác minh điểm ảnh."));
+    }
+
+    static async Task<ScanOutcome> ScanAsync(IScanEngine scanEngine, ScanInput input, CancellationToken cancel)
+    {
+        try
+        {
+            return await scanEngine.ScanAsync(input, cancel).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
+        {
+            return new(ScanStatus.TimedOut);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return new(ScanStatus.Unavailable);
+        }
+        catch (IOException)
+        {
+            return new(ScanStatus.Error);
+        }
     }
 }
