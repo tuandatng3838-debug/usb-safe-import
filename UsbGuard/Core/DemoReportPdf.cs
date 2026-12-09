@@ -49,8 +49,12 @@ public static class DemoReportPdf
             heading.Format.KeepWithNext = true;
             AddField(section, "Quyết định đã ghi", item.CanOpen ? "Có thể mở" : "Không thể mở");
             AddField(section, "Kiểm tra và xử lý", item.Reason);
-            string cdr = item.OutputHash is null ? "Không ghi nhận đầu ra" :
-                DemoFixtures.Get(item.FixtureId).IsPdf ? "PDF đã được dựng lại từ ảnh" : "PNG đã được tái tạo và xác minh";
+            string cdr = item.OutputHash is null ? "Không ghi nhận đầu ra" : item.FixtureId switch
+            {
+                DemoFixtureId.RasterPdf => "PDF đã được dựng lại từ ảnh",
+                DemoFixtureId.PlainDocx => "DOCX đã được dựng lại từ văn bản",
+                _ => "PNG đã được tái tạo và xác minh"
+            };
             AddField(section, "Tái tạo nội dung (CDR)", cdr);
             AddField(section, "SHA-256 đầu vào", item.InputHash ?? "Không ghi nhận");
             AddField(section, "SHA-256 đầu ra", item.OutputHash ?? "Không ghi nhận");

@@ -93,6 +93,10 @@ public sealed class DemoImport(DemoRepository repository,
         {
             return new(fixture.Id, fixture.InputHash, null, AuditedReason("Worker vượt thời gian cho phép."));
         }
+        catch (DocxFormatException ex)
+        {
+            return new(fixture.Id, fixture.InputHash, null, AuditedReason(ex.Message));
+        }
         catch (Exception ex) when (ex is IOException or InvalidDataException or System.ComponentModel.Win32Exception)
         {
             return new(fixture.Id, fixture.InputHash, null, AuditedReason("Worker lỗi hoặc kết quả khác mẫu đã duyệt."));
@@ -102,7 +106,12 @@ public sealed class DemoImport(DemoRepository repository,
         string expectedHash = DemoFixtureManifest.Hash(output);
         await File.WriteAllBytesAsync(path, output, cancel).ConfigureAwait(false);
         repository.ReadVerified(path, fixture.Id, expectedHash);
-        string reason = fixture.IsPdf ? "PDF đã dựng lại từ ảnh của hai trang." : "PNG đã tạo lại và xác minh điểm ảnh.";
+        string reason = fixture.Id switch
+        {
+            DemoFixtureId.RasterPdf => "PDF đã dựng lại từ ảnh của hai trang.",
+            DemoFixtureId.PlainDocx => "DOCX đã được tạo lại từ các đoạn văn bản.",
+            _ => "PNG đã tạo lại và xác minh điểm ảnh."
+        };
         return new(fixture.Id, fixture.InputHash, expectedHash, AuditedReason(reason));
     }
 

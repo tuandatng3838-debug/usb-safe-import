@@ -18,6 +18,8 @@ internal static class Program
             return IsolationProbe.Run(args[1]);
         if (args is ["--lab-pdf"])
             return LabPdfWorker.RunAsync().GetAwaiter().GetResult();
+        if (args is ["--lab-docx"])
+            return RunDocx();
         if (args.Length != 2 || args[0] != "--lab-png" ||
             !Enum.TryParse<DemoFixtureId>(args[1], out var id) ||
             id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare)) return 2;
@@ -64,6 +66,24 @@ internal static class Program
             Console.Error.WriteLine("PNG_LAB_REJECTED");
             return 1;
         }
+    }
+
+    static int RunDocx()
+    {
+        try
+        {
+            using var input = Console.OpenStandardInput();
+            var bytes = new byte[DemoFixtureManifest.DocxInputLimit + 1];
+            int count = input.ReadAtLeast(bytes, bytes.Length, false);
+            if (count > DemoFixtureManifest.DocxInputLimit ||
+                !DemoFixtureManifest.Get(DemoFixtureId.PlainDocx).IsKnownInput(bytes.AsSpan(0, count))) return 2;
+            byte[] text = LabDocxReader.Extract(bytes[..count]);
+            using var output = Console.OpenStandardOutput();
+            output.Write(text);
+            return 0;
+        }
+        catch (DocxFormatException ex) { return (int)ex.Failure; }
+        catch (IOException) { return 1; }
     }
 
     static (int Width, int Height) ValidateProfile(ReadOnlySpan<byte> png)

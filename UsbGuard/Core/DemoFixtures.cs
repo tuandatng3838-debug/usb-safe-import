@@ -10,6 +10,14 @@ public static class DemoFixtures
 
     public static bool IsPng(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Signature);
     public static bool IsPdf(ReadOnlySpan<byte> bytes) => bytes.StartsWith("%PDF-"u8);
+    internal static bool IsZip(ReadOnlySpan<byte> bytes) => bytes.StartsWith(new byte[] { 0x50, 0x4B, 3, 4 });
+
+    internal static int InputLimit(DemoFixture fixture) => fixture.Id switch
+    {
+        DemoFixtureId.RasterPdf => DemoFixtureManifest.PdfInputLimit,
+        DemoFixtureId.PlainDocx => DemoFixtureManifest.DocxInputLimit,
+        _ => LabPngSnapshot.MaxInputBytes
+    };
 
     public static async Task<byte[]> ReadAsync(DemoFixture fixture, CancellationToken cancel)
     {
@@ -25,6 +33,7 @@ public static class DemoFixtures
     {
         fixture = Get(fixture.Id);
         if (fixture.IsPdf) return DemoPdfRaster.Encode(pixels);
+        if (fixture.IsDocx) return DemoDocx.Build(pixels);
         if (fixture.PixelHash is null || pixels.Length != fixture.PixelByteCount ||
             DemoFixtureManifest.Hash(pixels) != fixture.PixelHash)
             throw new InvalidDataException("Kết quả Worker khác mẫu điểm ảnh đã duyệt.");

@@ -96,16 +96,22 @@ public sealed class DemoRepository : IDisposable
     internal byte[] ReadVerified(string path, DemoFixtureId fixtureId, string expectedHash)
     {
         var fixture = DemoFixtures.Get(fixtureId);
-        if (!fixture.CanSanitize || (!fixture.IsPdf && fixture.OutputHash != expectedHash))
+        if (!fixture.CanSanitize || (!fixture.UsesRecordedHash && fixture.OutputHash != expectedHash))
             throw new InvalidDataException("SHA-256 lưu trong phiên không khớp đầu ra mẫu.");
         if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
             throw new InvalidDataException("Tệp kết quả đã bị chuyển hướng.");
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        int limit = fixture.IsPdf ? DemoFixtureManifest.PdfOutputLimit : MaxOutputBytes;
+        int limit = fixture.Id switch
+        {
+            DemoFixtureId.RasterPdf => DemoFixtureManifest.PdfOutputLimit,
+            DemoFixtureId.PlainDocx => DemoFixtureManifest.DocxOutputLimit,
+            _ => MaxOutputBytes
+        };
         if (file.Length <= 0 || file.Length > limit) throw new InvalidDataException("Kích thước tệp kết quả không hợp lệ.");
         byte[] bytes = new byte[checked((int)file.Length)];
         file.ReadExactly(bytes);
         if (fixture.IsPdf && !DemoFixtures.IsPdf(bytes)) throw new InvalidDataException("Đầu ra raster không có chữ ký PDF.");
+        if (fixture.IsDocx && !DemoFixtures.IsZip(bytes)) throw new InvalidDataException("Đầu ra không có chữ ký gói DOCX.");
         if (DemoFixtureManifest.Hash(bytes) != expectedHash)
             throw new InvalidDataException("Mã SHA-256 của đầu ra đã thay đổi.");
         return bytes;
@@ -163,7 +169,7 @@ public sealed class DemoRepository : IDisposable
                 results.Add(new DemoResult((DemoFixtureId)rows.GetInt32(0), rows.IsDBNull(1) ? null : rows.GetString(1),
                     rows.IsDBNull(2) ? null : rows.GetString(2), rows.GetString(3)));
         }
-        bool pdfAudited = results.Any(item => item.CanOpen && item.FixtureId == DemoFixtureId.RasterPdf) &&
+        bool documentsAudited = results.Any(item => item.CanOpen && DemoFixtures.Get(item.FixtureId).UsesRecordedHash) &&
             DemoAudit.VerifySnapshot(db, txn).Valid;
         for (int i = 0; i < results.Count; i++)
         {
@@ -172,13 +178,14 @@ public sealed class DemoRepository : IDisposable
             var fixture = DemoFixtures.Get(result.FixtureId);
             try
             {
-                if (fixture.IsPdf && (!pdfAudited || fixture.InputHash != result.InputHash))
-                    throw new InvalidDataException("PDF không khớp nhật ký đã ghi.");
+                if (fixture.UsesRecordedHash && (!documentsAudited || fixture.InputHash != result.InputHash))
+                    throw new InvalidDataException("Tài liệu không khớp nhật ký đã ghi.");
                 ReadVerified(Path.Combine(DirectoryFor(published, id), result.Name), result.FixtureId, hash);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                string reason = fixture.IsPdf ? "Đầu ra PDF không nguyên vẹn hoặc không khớp nhật ký." : "Không tìm thấy đầu ra nguyên vẹn.";
+                string reason = fixture.UsesRecordedHash ? "Đầu ra tài liệu không nguyên vẹn hoặc không khớp nhật ký." :
+                    "Không tìm thấy đầu ra nguyên vẹn.";
                 results[i] = result with { OutputHash = null, Reason = reason };
             }
         }

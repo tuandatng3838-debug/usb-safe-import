@@ -6,13 +6,13 @@ using UsbGuard.Core;
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(50));
 await CheckRejectedInputs(deadline.Token);
-foreach (var id in new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.RasterPdf })
+foreach (var id in new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.RasterPdf, DemoFixtureId.PlainDocx })
 {
     var fixture = DemoFixtures.Get(id);
     byte[] source = await DemoFixtures.ReadAsync(fixture, deadline.Token);
-    byte[] pixels = await LabPngWorkerHost.RunAsync(fixture, source, deadline.Token);
-    byte[] output = DemoFixtures.EncodeVerified(fixture, pixels);
-    Console.WriteLine($"{fixture.Name}: verified {pixels.Length} pixel bytes and SHA-256 {DemoFixtureManifest.Hash(output)}");
+    byte[] payload = await LabPngWorkerHost.RunAsync(fixture, source, deadline.Token);
+    byte[] output = DemoFixtures.EncodeVerified(fixture, payload);
+    Console.WriteLine($"{fixture.Name}: verified {payload.Length} bytes from Worker and SHA-256 {DemoFixtureManifest.Hash(output)}");
 }
 
 var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -78,7 +78,11 @@ static async Task CheckRejectedInputs(CancellationToken token)
     byte[] changedPdf = await DemoFixtures.ReadAsync(pdf, token);
     changedPdf[^1] ^= 1;
     await ExpectRejection(pdf, changedPdf, token);
-    Console.WriteLine("Modified PNG, modified PDF and text fixture rejected.");
+    var docx = DemoFixtures.Get(DemoFixtureId.PlainDocx);
+    byte[] changedDocx = await DemoFixtures.ReadAsync(docx, token);
+    changedDocx[^1] ^= 1;
+    await ExpectRejection(docx, changedDocx, token);
+    Console.WriteLine("Modified PNG, PDF and DOCX, and the text fixture were rejected.");
 }
 
 static async Task ExpectRejection(DemoFixture fixture, byte[] input, CancellationToken token)

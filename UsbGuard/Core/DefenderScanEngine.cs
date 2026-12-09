@@ -17,7 +17,7 @@ public sealed class DefenderScanEngine : IScanEngine
     {
         cancel.ThrowIfCancellationRequested();
         var fixture = DemoFixtureManifest.Get(input.FixtureId);
-        int limit = fixture.IsPdf ? DemoFixtureManifest.PdfInputLimit : LabPngSnapshot.MaxInputBytes;
+        int limit = DemoFixtures.InputLimit(fixture);
         if (!fixture.CanSanitize || input.Sha256 != fixture.InputHash ||
             input.Bytes.Length > limit || !fixture.IsKnownInput(input.Bytes.Span))
             return new(ScanStatus.Detected, "Tệp nằm ngoài bộ mẫu đã duyệt.");

@@ -13,15 +13,19 @@ public static class LabPngWorkerHost
     public static async Task<byte[]> RunAsync(DemoFixture fixture, byte[] knownFixture, CancellationToken cancel)
     {
         fixture = DemoFixtureManifest.Get(fixture.Id);
-        int limit = fixture.IsPdf ? DemoFixtureManifest.PdfInputLimit : LabPngSnapshot.MaxInputBytes;
+        int limit = DemoFixtures.InputLimit(fixture);
         if (!fixture.CanSanitize || knownFixture.Length > limit ||
             !fixture.IsKnownInput(knownFixture)) throw new InvalidDataException();
         cancel.ThrowIfCancellationRequested();
         using var scope = new WorkerAppContainer(probe: false);
-        int outputLength = fixture.IsPdf ? DemoFixtureManifest.PdfPayloadLength : fixture.PixelByteCount;
-        string arguments = fixture.IsPdf ? "--lab-pdf" : $"--lab-png {fixture.Id}";
+        var (arguments, outputLength) = fixture.Id switch
+        {
+            DemoFixtureId.RasterPdf => ("--lab-pdf", DemoFixtureManifest.PdfPayloadLength),
+            DemoFixtureId.PlainDocx => ("--lab-docx", DemoDocxText.MaxPayload),
+            _ => ($"--lab-png {fixture.Id}", fixture.PixelByteCount)
+        };
         byte[] pixels = await RunInContainerAsync(scope, arguments, knownFixture, outputLength, cancel).ConfigureAwait(false);
-        if (pixels.Length != outputLength) throw new InvalidDataException("Worker returned incomplete pixels.");
+        if (!fixture.IsDocx && pixels.Length != outputLength) throw new InvalidDataException("Worker returned incomplete pixels.");
         return pixels;
     }
 
@@ -75,6 +79,8 @@ public static class LabPngWorkerHost
             }
             uint exit = await Task.Run(() => WorkerAppContainer.WaitForExit(process), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            if (arguments == "--lab-docx" && exit is >= (uint)DocxFailure.Invalid and <= (uint)DocxFailure.Unsupported)
+                throw new DocxFormatException((DocxFailure)exit);
             if (exit != 0) throw new InvalidDataException($"AppContainer Worker exited with 0x{exit:X8}.");
             return pixels.ToArray();
         }

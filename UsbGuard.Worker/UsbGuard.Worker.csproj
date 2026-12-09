@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../UsbGuard/Core/DemoFixtureManifest.cs" Link="Core/DemoFixtureManifest.cs" />
+    <Compile Include="../UsbGuard/Core/DemoDocxText.cs" Link="Core/DemoDocxText.cs" />
   </ItemGroup>
   <Target Name="GetDemoWorkerFiles" Returns="@(_DemoWorkerFiles)">
     <ItemGroup>
