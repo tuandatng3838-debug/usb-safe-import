@@ -16,11 +16,11 @@ Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép ho�
 
 ## Thử demo
 
-Hai PNG, một PDF, một DOCX và một XLSX mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker xử lý. Ứng dụng yêu cầu Defender xác nhận đúng bản sao quét. Khi Defender thiếu quyền, hết thời gian hoặc không trả xác nhận đọc được, tệp sẽ có trạng thái **Không thể mở** và lý do được lưu trong **Lịch sử demo**. Phản hồi quét bằng tiếng Anh đã được kiểm chứng trên Windows 11 Enterprise.
+Hai PNG, một PDF, một DOCX, một XLSX và một PPTX mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker xử lý. Ứng dụng yêu cầu Defender xác nhận đúng bản sao quét. Khi Defender thiếu quyền, hết thời gian hoặc không trả xác nhận đọc được, tệp sẽ có trạng thái **Không thể mở** và lý do được lưu trong **Lịch sử demo**. Phản hồi quét bằng tiếng Anh đã được kiểm chứng trên Windows 11 Enterprise.
 
 1. Trong **Demo an toàn**, chọn **Dùng USB mẫu**.
 2. Giữ sáu tệp được chọn và bấm **Kiểm tra tệp**.
-3. Kiểm tra hai PNG, `raster-sample.pdf` cùng `plain-sample.docx` và `values-sample.xlsx` có nhãn **Có thể mở**. Tệp `text-fake.png` có nhãn **Không thể mở** vì sai chữ ký PNG. Bấm **Mở 5 tệp** để gửi yêu cầu mở nhóm trong Windows Sandbox. Các tab tài liệu có nút gọi trình xem tương ứng của guest.
+3. Kiểm tra hai PNG, `raster-sample.pdf` cùng `plain-sample.docx`, `values-sample.xlsx` và `text-slide.pptx` có nhãn **Có thể mở**. Tệp `text-fake.png` có nhãn **Không thể mở** vì sai chữ ký PNG. Bấm **Mở 6 tệp** để gửi yêu cầu mở nhóm trong Windows Sandbox. Các tab tài liệu có nút gọi trình xem tương ứng của guest.
 4. Xem kết quả và SHA-256 trong **Lịch sử demo**. Khi xem xong, đóng toàn bộ cửa sổ Windows Sandbox rồi chọn **Xác nhận Sandbox đã đóng** trong ứng dụng.
 
 Khi Windows Sandbox không khởi chạy được, kết quả kiểm tra vẫn được lưu để thử mở lại. Lịch sử ghi **Đã yêu cầu mở** khi Windows nhận yêu cầu khởi chạy. Kiểm tra bằng mắt để xác nhận hai ảnh thực sự hiện trong cửa sổ Sandbox.
@@ -37,7 +37,7 @@ Kiểm tra xác minh các bản ghi và liên kết hiện có trong cơ sở d�
 
 ## Phạm vi và dữ liệu
 
-Ứng dụng đọc sáu mẫu nhúng ghim bằng SHA-256. Với PNG, máy chủ đối chiếu số byte và các hash ghim của điểm ảnh cùng đầu ra. Với PDF, Worker nhận tối đa 128 KiB, kiểm hai trang mẫu rồi chuyển pixel RGB của từng trang. Máy chủ dựng PDF mới từ ảnh, giữ kích thước trang và nội dung nhìn thấy. Văn bản trong ảnh không thể chọn. Với DOCX, Worker giới hạn gói 64 KiB và chỉ nhận cấu trúc đoạn văn bản đơn giản. Ứng dụng dựng gói WordprocessingML mới từ văn bản đã kiểm tra rồi đối chiếu SHA-256 và chuỗi audit khi mở lại tài liệu. Với XLSX, Worker chỉ nhận một trang tính mẫu và giữ riêng kiểu văn bản với kiểu số. Ứng dụng dựng một workbook mới chỉ từ các giá trị ô đã kiểm tra. Hiển thị tài liệu trong Windows Sandbox cần trình xem phù hợp trong guest.
+Ứng dụng đọc bảy mẫu nhúng ghim bằng SHA-256. Với PNG, máy chủ đối chiếu số byte và các hash ghim của điểm ảnh cùng đầu ra. Với PDF, Worker nhận tối đa 128 KiB, kiểm hai trang mẫu rồi chuyển pixel RGB của từng trang. Máy chủ dựng PDF mới từ ảnh, giữ kích thước trang và nội dung nhìn thấy. Văn bản trong ảnh không thể chọn. Với DOCX, Worker giới hạn gói 64 KiB và chỉ nhận cấu trúc đoạn văn bản đơn giản. Ứng dụng dựng gói WordprocessingML mới từ văn bản đã kiểm tra rồi đối chiếu SHA-256 và chuỗi audit khi mở lại tài liệu. Với XLSX, Worker chỉ nhận một trang tính mẫu và giữ riêng kiểu văn bản với kiểu số. Ứng dụng dựng một workbook mới chỉ từ các giá trị ô đã kiểm tra. Với PPTX, Worker chỉ trả nội dung hai hộp văn bản trên một slide mẫu. Ứng dụng chèn văn bản đã kiểm tra vào mẫu slide nhúng. Hiển thị tài liệu trong Windows Sandbox cần trình xem phù hợp trong guest.
 
 Dữ liệu demo lưu trong `%LocalAppData%\UsbGuard\Demo` và `usbguard.db`. Mỗi yêu cầu mở chỉ chia sẻ thư mục dữ liệu riêng `%UserProfile%\UsbSafeImportViews\<mã lượt mở>\files`. Tệp `view.wsb` nằm ngoài thư mục được chia sẻ. Cấu hình Windows Sandbox tắt mạng và clipboard, đồng thời gắn thư mục ở chế độ chỉ đọc.
 

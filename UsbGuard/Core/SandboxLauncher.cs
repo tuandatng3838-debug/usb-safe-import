@@ -32,8 +32,8 @@ public static class SandboxLauncher
 
     public static string BuildConfiguration(string cleanFolder, IReadOnlyList<DemoFixtureId> fixtures)
     {
-        if (fixtures.Count is < 1 or > 5 || fixtures.Count != fixtures.Distinct().Count() ||
-            fixtures.Any(id => id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare or DemoFixtureId.RasterPdf or DemoFixtureId.PlainDocx or DemoFixtureId.ValuesXlsx)))
+        if (fixtures.Count is < 1 or > 6 || fixtures.Count != fixtures.Distinct().Count() ||
+            fixtures.Any(id => id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare or DemoFixtureId.RasterPdf or DemoFixtureId.PlainDocx or DemoFixtureId.ValuesXlsx or DemoFixtureId.TextPptx)))
             throw new InvalidDataException("Nhóm tệp mở trong Windows Sandbox không hợp lệ.");
         string host = SecurityElement.Escape(Path.GetFullPath(cleanFolder));
         string list = string.Join(", ", fixtures.Select(id => $"'{GuestFolder}\\{DemoFixtures.Get(id).Name}'"));
@@ -52,7 +52,7 @@ public static class SandboxLauncher
                 foreach ($path in @({{list}})) {
                     $page = New-Object System.Windows.Forms.TabPage
                     $page.Text = [System.IO.Path]::GetFileName($path)
-                    if ([System.IO.Path]::GetExtension($path) -in @('.pdf', '.docx', '.xlsx')) {
+                    if ([System.IO.Path]::GetExtension($path) -in @('.pdf', '.docx', '.xlsx', '.pptx')) {
                         $open = New-Object System.Windows.Forms.Button
                         $open.Text = 'Open in the Sandbox viewer'
                         $open.AutoSize = $true

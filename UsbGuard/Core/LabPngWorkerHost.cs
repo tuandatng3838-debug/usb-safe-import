@@ -23,6 +23,7 @@ public static class LabPngWorkerHost
             DemoFixtureId.RasterPdf => ("--lab-pdf", DemoFixtureManifest.PdfPayloadLength),
             DemoFixtureId.PlainDocx => ("--lab-docx", DemoOfficePackage.MaxPayload),
             DemoFixtureId.ValuesXlsx => ("--lab-xlsx", DemoOfficePackage.MaxPayload),
+            DemoFixtureId.TextPptx => ("--lab-pptx", DemoOfficePackage.MaxPayload),
             _ => ($"--lab-png {fixture.Id}", fixture.PixelByteCount)
         };
         byte[] pixels = await RunInContainerAsync(scope, arguments, knownFixture, outputLength, cancel).ConfigureAwait(false);
@@ -80,7 +81,7 @@ public static class LabPngWorkerHost
             }
             uint exit = await Task.Run(() => WorkerAppContainer.WaitForExit(process), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if ((arguments is "--lab-docx" or "--lab-xlsx") && exit is >= (uint)OfficeFailure.Invalid and <= (uint)OfficeFailure.Unsupported)
+            if ((arguments is "--lab-docx" or "--lab-xlsx" or "--lab-pptx") && exit is >= (uint)OfficeFailure.Invalid and <= (uint)OfficeFailure.Unsupported)
                 throw new OfficeFormatException((OfficeFailure)exit);
             if (exit != 0) throw new InvalidDataException($"AppContainer Worker exited with 0x{exit:X8}.");
             return pixels.ToArray();

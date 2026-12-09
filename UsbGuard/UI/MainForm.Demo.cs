@@ -52,7 +52,7 @@ public partial class MainForm
         _demoHeading.Font = new Font(Font, FontStyle.Bold);
         _demoStart.Controls.Add(new Label
         {
-            Text = "USB mẫu gồm hai PNG, một PDF hai trang, một DOCX, một XLSX và một tệp giả đuôi PNG.", Dock = DockStyle.Top, Height = 32
+            Text = "USB mẫu gồm hai PNG, một PDF hai trang, một DOCX, một XLSX, một PPTX và một tệp giả đuôi PNG.", Dock = DockStyle.Top, Height = 32
         });
         _demoStart.Controls.Add(DemoButtons(_demoUse, _demoResume));
         foreach (var id in Enum.GetValues<DemoFixtureId>())

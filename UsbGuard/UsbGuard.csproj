@@ -13,7 +13,8 @@
     <PackageReference Include="PDFsharp-MigraDoc-GDI" Version="6.2.4" />
     <PackageReference Include="System.Management" Version="8.0.0" />
     <ProjectReference Include="../UsbGuard.Worker/UsbGuard.Worker.csproj" ReferenceOutputAssembly="false" />
-    <EmbeddedResource Include="DemoFixtures/*.png;DemoFixtures/*.pdf;DemoFixtures/*.docx;DemoFixtures/*.xlsx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources/PlainSlideTemplate.pptx" LogicalName="UsbGuard.Resources.PlainSlideTemplate.pptx" />
+    <EmbeddedResource Include="DemoFixtures/*.png;DemoFixtures/*.pdf;DemoFixtures/*.docx;DemoFixtures/*.xlsx;DemoFixtures/*.pptx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="CollectDemoWorkerFiles">
     <MSBuild Projects="../UsbGuard.Worker/UsbGuard.Worker.csproj" Targets="GetDemoWorkerFiles"

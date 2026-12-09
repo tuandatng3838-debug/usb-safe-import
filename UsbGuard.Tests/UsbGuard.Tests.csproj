@@ -31,9 +31,12 @@
     <Compile Include="../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
     <Compile Include="../UsbGuard/Core/DemoOfficePackage.cs" Link="Core/DemoOfficePackage.cs" />
     <Compile Include="../UsbGuard/Core/DemoXlsx.cs" Link="Core/DemoXlsx.cs" />
+    <Compile Include="../UsbGuard/Core/DemoPptx.cs" Link="Core/DemoPptx.cs" />
     <Compile Include="../UsbGuard.Worker/LabOfficeReader.cs" Link="Worker/LabOfficeReader.cs" />
     <Compile Include="../UsbGuard.Worker/LabXlsxReader.cs" Link="Worker/LabXlsxReader.cs" />
-    <EmbeddedResource Include="../UsbGuard/DemoFixtures/*.png;../UsbGuard/DemoFixtures/*.pdf;../UsbGuard/DemoFixtures/*.docx;../UsbGuard/DemoFixtures/*.xlsx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <Compile Include="../UsbGuard.Worker/LabPptxReader.cs" Link="Worker/LabPptxReader.cs" />
+    <EmbeddedResource Include="../UsbGuard/Resources/PlainSlideTemplate.pptx" LogicalName="UsbGuard.Resources.PlainSlideTemplate.pptx" />
+    <EmbeddedResource Include="../UsbGuard/DemoFixtures/*.png;../UsbGuard/DemoFixtures/*.pdf;../UsbGuard/DemoFixtures/*.docx;../UsbGuard/DemoFixtures/*.xlsx;../UsbGuard/DemoFixtures/*.pptx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
     <Compile Include="../UsbGuard/Core/Helper/HelperAuthorization.cs" Link="Core/Helper/HelperAuthorization.cs" />
     <Compile Include="../UsbGuard/Core/Helper/HelperTransactions.cs" Link="Core/Helper/HelperTransactions.cs" />
   </ItemGroup>

@@ -54,6 +54,7 @@ public static class DemoReportPdf
                 DemoFixtureId.RasterPdf => "PDF đã được dựng lại từ ảnh",
                 DemoFixtureId.PlainDocx => "DOCX đã được dựng lại từ văn bản",
                 DemoFixtureId.ValuesXlsx => "XLSX đã được dựng lại từ các giá trị ô",
+                DemoFixtureId.TextPptx => "PPTX đã được dựng lại từ hai hộp văn bản",
                 _ => "PNG đã được tái tạo và xác minh"
             };
             AddField(section, "Tái tạo nội dung (CDR)", cdr);

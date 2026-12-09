@@ -22,6 +22,8 @@ internal static class Program
             return RunOffice(DemoFixtureId.PlainDocx, LabDocxReader.Extract);
         if (args is ["--lab-xlsx"])
             return RunOffice(DemoFixtureId.ValuesXlsx, LabXlsxReader.Extract);
+        if (args is ["--lab-pptx"])
+            return RunOffice(DemoFixtureId.TextPptx, LabPptxReader.Extract);
         if (args.Length != 2 || args[0] != "--lab-png" ||
             !Enum.TryParse<DemoFixtureId>(args[1], out var id) ||
             id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare)) return 2;

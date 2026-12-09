@@ -111,6 +111,7 @@ public sealed class DemoImport(DemoRepository repository,
             DemoFixtureId.RasterPdf => "PDF đã dựng lại từ ảnh của hai trang.",
             DemoFixtureId.PlainDocx => "DOCX đã được tạo lại từ các đoạn văn bản.",
             DemoFixtureId.ValuesXlsx => "XLSX đã được tạo lại từ các ô văn bản và số.",
+            DemoFixtureId.TextPptx => "PPTX đã được tạo lại từ hai hộp văn bản.",
             _ => "PNG đã tạo lại và xác minh điểm ảnh."
         };
         return new(fixture.Id, fixture.InputHash, expectedHash, AuditedReason(reason));

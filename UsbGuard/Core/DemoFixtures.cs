@@ -35,6 +35,7 @@ public static class DemoFixtures
         if (fixture.IsPdf) return DemoPdfRaster.Encode(pixels);
         if (fixture.IsDocx) return DemoDocx.Build(pixels);
         if (fixture.Id == DemoFixtureId.ValuesXlsx) return DemoXlsx.Build(pixels);
+        if (fixture.Id == DemoFixtureId.TextPptx) return DemoPptx.Build(pixels);
         if (fixture.PixelHash is null || pixels.Length != fixture.PixelByteCount ||
             DemoFixtureManifest.Hash(pixels) != fixture.PixelHash)
             throw new InvalidDataException("Kết quả Worker khác mẫu điểm ảnh đã duyệt.");

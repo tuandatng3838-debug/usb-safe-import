@@ -17,7 +17,9 @@
     <Compile Include="../../UsbGuard/Core/WorkerAppContainer.cs" Link="Core/WorkerAppContainer.cs" />
     <Compile Include="../../UsbGuard/Core/DemoOfficePackage.cs" Link="Core/DemoOfficePackage.cs" />
     <Compile Include="../../UsbGuard/Core/DemoXlsx.cs" Link="Core/DemoXlsx.cs" />
-    <EmbeddedResource Include="../../UsbGuard/DemoFixtures/*.png;../../UsbGuard/DemoFixtures/*.pdf;../../UsbGuard/DemoFixtures/*.docx;../../UsbGuard/DemoFixtures/*.xlsx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <Compile Include="../../UsbGuard/Core/DemoPptx.cs" Link="Core/DemoPptx.cs" />
+    <EmbeddedResource Include="../../UsbGuard/Resources/PlainSlideTemplate.pptx" LogicalName="UsbGuard.Resources.PlainSlideTemplate.pptx" />
+    <EmbeddedResource Include="../../UsbGuard/DemoFixtures/*.png;../../UsbGuard/DemoFixtures/*.pdf;../../UsbGuard/DemoFixtures/*.docx;../../UsbGuard/DemoFixtures/*.xlsx;../../UsbGuard/DemoFixtures/*.pptx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="CopySmokeWorker" AfterTargets="Build">
     <MSBuild Projects="../../UsbGuard.Worker/UsbGuard.Worker.csproj" Targets="GetDemoWorkerFiles"
