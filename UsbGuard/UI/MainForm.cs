@@ -18,8 +18,9 @@ public partial class MainForm : Form
     };
     readonly TabControl tabs = new() { Dock = DockStyle.Fill };
 
-    public MainForm()
+    public MainForm(IUsbDeviceSource deviceSource)
     {
+        _deviceSource = deviceSource;
         _auth = new Authenticator(_db);
         _deviceTrust = new DeviceTrustStore(Path.Combine(AppPaths.Root, "usbguard.db"));
         Text = "USB Guard - kiểm soát và mở file USB an toàn";

@@ -14,6 +14,7 @@
     <Compile Include="../UsbGuard/Core/AttachmentSessions.cs" Link="Core/AttachmentSessions.cs" />
     <Compile Include="../UsbGuard/Core/DevicePolicy.cs" Link="Core/DevicePolicy.cs" />
     <Compile Include="../UsbGuard/Core/DeviceTrustStore.cs" Link="Core/DeviceTrustStore.cs" />
+    <Compile Include="../UsbGuard/Core/IUsbDeviceSource.cs" Link="Core/IUsbDeviceSource.cs" />
     <Compile Include="../UsbGuard/Core/DemoFixtures.cs" Link="Core/DemoFixtures.cs" />
     <Compile Include="../UsbGuard/Core/DemoPdfRaster.cs" Link="Core/DemoPdfRaster.cs" />
     <Compile Include="../UsbGuard/Core/DemoDocx.cs" Link="Core/DemoDocx.cs" />

@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace UsbGuard.Core;
 
-public sealed class UsbMonitor : IDisposable
+public sealed class UsbMonitor : IUsbDeviceSource
 {
     ManagementEventWatcher? volumeWatcher;
     ManagementEventWatcher? deviceWatcher;
@@ -26,10 +26,7 @@ public sealed class UsbMonitor : IDisposable
         deviceWatcher.Start();
     }
 
-    public sealed record StoragePnpNode(string PnpInstanceId, string Name, uint? ConfigurationError);
-    public sealed record Inventory(IReadOnlyList<UsbDriveInfo> Drives, IReadOnlyList<StoragePnpNode> NodesWithoutVolume);
-
-    public static Inventory Enumerate()
+    public UsbDeviceInventory Enumerate()
     {
         var drives = new List<UsbDriveInfo>();
         foreach (var drive in DriveInfo.GetDrives())
@@ -65,7 +62,7 @@ public sealed class UsbMonitor : IDisposable
         return new(drives, nodes);
     }
 
-    public static UsbDriveInfo? GetDriveInfo(string root)
+    public UsbDriveInfo? GetDriveInfo(string root)
     {
         string letter = root.TrimEnd('\\');
         if (letter.Length != 2 || !char.IsAsciiLetter(letter[0]) || letter[1] != ':') return null;

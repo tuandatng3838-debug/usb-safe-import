@@ -5,7 +5,7 @@ namespace UsbGuard.UI;
 
 public partial class MainForm
 {
-    readonly UsbMonitor _monitor = new();
+    readonly IUsbDeviceSource _deviceSource;
     readonly AttachmentSessions _sessions = new();
     readonly ConcurrentQueue<string?> _volumeChanges = new();
     readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 800 };
@@ -72,11 +72,11 @@ public partial class MainForm
 
     async Task StartMonitoringAsync()
     {
-        _monitor.VolumeChanged += OnVolumeChanged;
-        _monitor.DevicesChanged += QueueDeviceRefresh;
+        _deviceSource.VolumeChanged += OnVolumeChanged;
+        _deviceSource.DevicesChanged += QueueDeviceRefresh;
         try
         {
-            _monitor.Start();
+            _deviceSource.Start();
             Log("Đang theo dõi USB.");
         }
         catch (Exception ex)
@@ -90,9 +90,9 @@ public partial class MainForm
     {
         _deviceMonitoringClosed = true;
         _refreshTimer.Dispose();
-        _monitor.VolumeChanged -= OnVolumeChanged;
-        _monitor.DevicesChanged -= QueueDeviceRefresh;
-        _monitor.Dispose();
+        _deviceSource.VolumeChanged -= OnVolumeChanged;
+        _deviceSource.DevicesChanged -= QueueDeviceRefresh;
+        _deviceSource.Dispose();
     }
 
     void OnVolumeChanged(string? root)
@@ -152,7 +152,7 @@ public partial class MainForm
                 _refreshAgain = false;
                 long revision = Interlocked.Read(ref _volumeRevision);
                 ApplyVolumeChanges();
-                var inventory = await Task.Run(UsbMonitor.Enumerate);
+                var inventory = await Task.Run(_deviceSource.Enumerate);
                 if (_deviceMonitoringClosed) return;
                 if (ApplyVolumeChanges() || revision != Interlocked.Read(ref _volumeRevision))
                 {
@@ -315,7 +315,7 @@ public partial class MainForm
             device.SessionId != session)
             return null;
 
-        UsbDriveInfo? observed = await Task.Run(() => UsbMonitor.GetDriveInfo(root));
+        UsbDriveInfo? observed = await Task.Run(() => _deviceSource.GetDriveInfo(root));
         if (_deviceMonitoringClosed) return null;
         ApplyVolumeChanges();
         if (SelectedAttachment?.SessionId != session || revision != Interlocked.Read(ref _volumeRevision))
