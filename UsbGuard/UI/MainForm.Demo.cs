@@ -1,3 +1,4 @@
+using System.Data;
 using UsbGuard.Core;
 
 namespace UsbGuard.UI;
@@ -297,15 +298,58 @@ public partial class MainForm
         var history = new DataGridView
         {
             Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
-            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells, TabIndex = 1
+            AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.DisplayedCells,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false, TabIndex = 1
         };
         var verify = new Button { Text = "Kiểm tra nhật ký", AutoSize = true, AccessibleName = "Kiểm tra chuỗi băm lịch sử demo" };
+        var export = new Button { Text = "Xuất báo cáo PDF", AutoSize = true, Enabled = false };
         var auditStatus = new Label { AutoSize = true, AccessibleName = "Kết quả kiểm tra nhật ký", Padding = new Padding(4, 6, 0, 0) };
         var auditBar = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, TabIndex = 0 };
-        auditBar.Controls.AddRange([verify, auditStatus]);
+        auditBar.Controls.AddRange([verify, export, auditStatus]);
         tab.Controls.Add(history);
         tab.Controls.Add(auditBar);
         verify.Enabled = _demoStore is not null;
+        bool exporting = false;
+        Guid? SelectedRun() => history.CurrentRow?.DataBoundItem is DataRowView row &&
+            Guid.TryParseExact(row["Phiên"] as string, "N", out var id) ? id : null;
+        void RefreshExport() => export.Enabled = !exporting && _demoStore is not null && SelectedRun() is not null;
+        history.SelectionChanged += (_, _) => RefreshExport();
+        export.Click += async (_, _) =>
+        {
+            if (exporting || _demoStore is not { } store || SelectedRun() is not Guid id) return;
+            using var dialog = new SaveFileDialog
+            {
+                Title = "Xuất báo cáo phiên đã chọn",
+                Filter = "Báo cáo PDF (*.pdf)|*.pdf",
+                DefaultExt = "pdf",
+                FileName = $"USB-Safe-Import-{id:N}.pdf",
+                OverwritePrompt = true
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            exporting = true;
+            RefreshExport();
+            auditStatus.Text = "Đang đối chiếu và xuất báo cáo…";
+            try
+            {
+                string target = dialog.FileName;
+                await Task.Run(() => DemoReportPdf.Save(store.ReadReport(id), target));
+                if (!IsDisposed) auditStatus.Text = "Đã lưu báo cáo phiên đã chọn.";
+            }
+            catch (InvalidDataException ex)
+            {
+                if (!IsDisposed) auditStatus.Text = ex.Message;
+            }
+            catch (Exception)
+            {
+                if (!IsDisposed) auditStatus.Text = "Không lưu được báo cáo PDF.";
+            }
+            finally
+            {
+                exporting = false;
+                if (!IsDisposed) RefreshExport();
+            }
+        };
         verify.Click += async (_, _) =>
         {
             if (_demoStore is not { } store) return;
@@ -342,6 +386,7 @@ public partial class MainForm
         {
             try { history.DataSource = _demoStore?.GetHistory(); }
             catch (Exception ex) { Log("Không đọc được lịch sử demo. " + ex.Message); }
+            RefreshExport();
         };
         return tab;
     }

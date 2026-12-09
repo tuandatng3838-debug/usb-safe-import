@@ -1,14 +1,19 @@
 using System.Data;
 using System.Globalization;
+using System.Reflection;
 using Microsoft.Data.Sqlite;
 
 namespace UsbGuard.Core;
 
 public sealed record DemoLease(Guid Id, string SharePath, string ConfigPath, IReadOnlyList<DemoFixtureId> Fixtures);
+public sealed record DemoReportFile(DemoResult Result, string SandboxStatus);
+public sealed record DemoReport(Guid RunId, string TimeUtc, string? AppVersion, long AuditEvents, IReadOnlyList<DemoReportFile> Files);
 
 public sealed class DemoRepository : IDisposable
 {
     const int MaxOutputBytes = 128 * 1024;
+    static readonly string? AppVersion = typeof(DemoRepository).Assembly
+        .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
     static readonly TimeSpan SandboxStartupGrace = TimeSpan.FromSeconds(30);
     readonly string staging;
     readonly string published;
@@ -35,13 +40,14 @@ public sealed class DemoRepository : IDisposable
             connectionString = new SqliteConnectionStringBuilder { DataSource = this.databasePath, Pooling = false }.ToString();
             using var db = Open();
             using var cmd = Command(db, """
-                CREATE TABLE IF NOT EXISTS demo_run (id TEXT PRIMARY KEY, time TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS demo_run (id TEXT PRIMARY KEY, time TEXT NOT NULL, app_version TEXT);
                 CREATE TABLE IF NOT EXISTS demo_result (run_id TEXT NOT NULL, fixture INTEGER NOT NULL,
                     input_hash TEXT, output_hash TEXT, reason TEXT NOT NULL, PRIMARY KEY (run_id, fixture));
                 CREATE TABLE IF NOT EXISTS demo_view (id TEXT PRIMARY KEY, run_id TEXT NOT NULL,
                     time TEXT NOT NULL, file_count INTEGER NOT NULL, status TEXT NOT NULL, requested TEXT);
                 """);
             cmd.ExecuteNonQuery();
+            EnsureRunVersionColumn(db);
             DemoAudit.Initialize(db);
             ReconcileDirectories(db);
         }
@@ -65,6 +71,20 @@ public sealed class DemoRepository : IDisposable
         cmd.CommandText = sql;
         foreach (var (name, value) in parameters) cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
         return cmd;
+    }
+
+    static void EnsureRunVersionColumn(SqliteConnection db)
+    {
+        using var txn = db.BeginTransaction(deferred: false);
+        using var check = Command(db, "SELECT 1 FROM pragma_table_info('demo_run') WHERE name='app_version'");
+        check.Transaction = txn;
+        if (check.ExecuteScalar() is null)
+        {
+            using var migrate = Command(db, "ALTER TABLE demo_run ADD COLUMN app_version TEXT");
+            migrate.Transaction = txn;
+            migrate.ExecuteNonQuery();
+        }
+        txn.Commit();
     }
 
     static string DirectoryFor(string parent, Guid id) => Path.Combine(parent, id.ToString("N"));
@@ -97,11 +117,11 @@ public sealed class DemoRepository : IDisposable
         using var txn = db.BeginTransaction(deferred: false);
         string id = run.Id.ToString("N");
         string time = DemoAudit.UtcNow();
-        using var session = Command(db, "INSERT INTO demo_run VALUES ($id,$time)",
-            ("$id", id), ("$time", time));
+        using var session = Command(db, "INSERT INTO demo_run(id,time,app_version) VALUES ($id,$time,$version)",
+            ("$id", id), ("$time", time), ("$version", AppVersion));
         session.Transaction = txn;
         session.ExecuteNonQuery();
-        DemoAudit.RecordRun(db, txn, id, time);
+        DemoAudit.RecordRun(db, txn, id, time, AppVersion);
         foreach (var item in run.Results)
         {
             using var result = Command(db, "INSERT INTO demo_result VALUES ($id,$fixture,$input,$output,$reason)",
@@ -267,10 +287,7 @@ public sealed class DemoRepository : IDisposable
 
     internal DemoAuditCheck VerifyAudit() => DemoAudit.Verify(databasePath);
 
-    public DataTable GetHistory()
-    {
-        using var db = Open();
-        using var cmd = Command(db, """
+    const string HistorySelect = """
             SELECT r.time AS 'Giờ UTC', r.id AS 'Phiên', d.fixture AS 'Mẫu', d.reason AS 'Kết quả',
                    d.input_hash AS 'SHA-256 đầu vào', d.output_hash AS 'SHA-256 đầu ra',
                    CASE WHEN d.output_hash IS NULL THEN '' ELSE COALESCE((SELECT CASE
@@ -279,10 +296,43 @@ public sealed class DemoRepository : IDisposable
                         WHEN v.status='Failed' THEN 'Yêu cầu mở thất bại'
                         WHEN v.requested IS NOT NULL THEN 'Đã yêu cầu mở'
                         ELSE 'Đang chờ xác nhận' END
-                     FROM demo_view v WHERE v.run_id=r.id ORDER BY v.time DESC LIMIT 1), '') END AS 'Windows Sandbox'
+                     FROM demo_view v WHERE v.run_id=r.id ORDER BY v.time DESC, v.rowid DESC LIMIT 1), '') END AS 'Windows Sandbox',
+                   r.app_version
             FROM demo_run r JOIN demo_result d ON d.run_id=r.id
-            ORDER BY r.time DESC,d.fixture LIMIT 1000
-            """);
+            """;
+
+    public DemoReport ReadReport(Guid id)
+    {
+        using var db = new SqliteConnection(new SqliteConnectionStringBuilder
+        {
+            DataSource = databasePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false
+        }.ToString());
+        db.Open();
+        using var txn = db.BeginTransaction(deferred: true);
+        var audit = DemoAudit.VerifySnapshot(db, txn);
+        if (!audit.Valid) throw new InvalidDataException("Nhật ký không khớp, không thể xuất báo cáo đã xác minh.");
+
+        using var cmd = Command(db, HistorySelect + "\nWHERE r.id=$id ORDER BY d.fixture", ("$id", id.ToString("N")));
+        cmd.Transaction = txn;
+        using var rows = cmd.ExecuteReader();
+        if (!rows.Read()) throw new InvalidDataException("Không tìm thấy phiên đã chọn.");
+        string time = rows.GetString(0);
+        string? version = rows.IsDBNull(7) ? null : rows.GetString(7);
+        var files = new List<DemoReportFile>();
+        do
+        {
+            var item = new DemoResult((DemoFixtureId)rows.GetInt32(2), rows.IsDBNull(4) ? null : rows.GetString(4),
+                rows.IsDBNull(5) ? null : rows.GetString(5), rows.GetString(3));
+            files.Add(new DemoReportFile(item, rows.GetString(6)));
+        }
+        while (rows.Read());
+        return new DemoReport(id, time, version, audit.Events, files);
+    }
+
+    public DataTable GetHistory()
+    {
+        using var db = Open();
+        using var cmd = Command(db, HistorySelect + "\nORDER BY r.time DESC,d.fixture LIMIT 1000");
         using var rows = cmd.ExecuteReader();
         var table = new DataTable();
         foreach (string name in new[] { "Giờ UTC", "Phiên", "Tệp", "Kết quả",

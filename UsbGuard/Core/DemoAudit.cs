@@ -46,8 +46,11 @@ internal static class DemoAudit
         txn.Commit();
     }
 
-    public static void RecordRun(SqliteConnection db, SqliteTransaction txn, string id, string time) =>
-        Append(db, txn, "recorded", new(new("run", id), EncodeFields(time)), UtcNow());
+    public static void RecordRun(SqliteConnection db, SqliteTransaction txn, string id, string time, string? version) =>
+        Append(db, txn, "recorded", new(new("run", id), EncodeRun(time, version)), UtcNow());
+
+    // Earlier runs contain only the timestamp in the audit chain.
+    static byte[] EncodeRun(string time, string? version) => version is null ? EncodeFields(time) : EncodeFields(time, version);
 
     public static void RecordDecision(SqliteConnection db, SqliteTransaction txn, string runId, DemoResult item)
     {
@@ -117,7 +120,7 @@ internal static class DemoAudit
         }
     }
 
-    static DemoAuditCheck VerifySnapshot(SqliteConnection db, SqliteTransaction txn)
+    internal static DemoAuditCheck VerifySnapshot(SqliteConnection db, SqliteTransaction txn)
     {
         string started;
         using (var meta = Command(db, txn, "SELECT version,started FROM demo_audit_meta WHERE singleton=1"))
@@ -186,7 +189,7 @@ internal static class DemoAudit
     static List<Source> ReadSources(SqliteConnection db, SqliteTransaction txn)
     {
         using var cmd = Command(db, txn, """
-            SELECT 'run',id,time,NULL,NULL,NULL,NULL FROM demo_run
+            SELECT 'run',id,time,app_version,NULL,NULL,NULL FROM demo_run
             UNION ALL
             SELECT 'decision',run_id || ':' || CAST(fixture AS TEXT),input_hash,output_hash,reason,NULL,NULL FROM demo_result
             UNION ALL
@@ -199,7 +202,7 @@ internal static class DemoAudit
             var key = new SourceKey(rows.GetString(0), rows.GetString(1));
             byte[] data = key.Entity switch
             {
-                "run" => EncodeFields(rows.GetString(2)),
+                "run" => EncodeRun(rows.GetString(2), ReadNullable(rows, 3)),
                 "decision" => EncodeFields(ReadNullable(rows, 2), ReadNullable(rows, 3), rows.GetString(4)),
                 _ => EncodeFields(rows.GetString(2), rows.GetString(3), rows.GetString(4), rows.GetString(5), ReadNullable(rows, 6))
             };

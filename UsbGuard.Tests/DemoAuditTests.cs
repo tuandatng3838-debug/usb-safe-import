@@ -53,6 +53,40 @@ public class DemoAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task ReportReadsOnlySelectedRunAndIncludesItsStoredDecisions()
+    {
+        using var repo = Open();
+        var import = new DemoImport(repo, (_, source, _) => Task.FromResult(DemoFixtureTests.InflatePixels(source)));
+        var selected = await import.RunAsync([DemoFixtureId.GoldCircle, DemoFixtureId.TextFake], CancellationToken.None);
+        var view = repo.PrepareView(selected);
+        repo.RecordLaunchRequested(view.Id);
+        var other = await import.RunAsync([DemoFixtureId.GreenSquare], CancellationToken.None);
+
+        var report = repo.ReadReport(selected.Id);
+        Assert.Equal(selected.Id, report.RunId);
+        Assert.NotEqual(other.Id, report.RunId);
+        Assert.False(string.IsNullOrWhiteSpace(report.AppVersion));
+        Assert.Equal(repo.VerifyAudit().Events, report.AuditEvents);
+        Assert.Equal(selected.Results.ToArray(), report.Files.Select(file => file.Result).ToArray());
+        Assert.Equal("Đã yêu cầu mở", Assert.Single(report.Files, file => file.Result.CanOpen).SandboxStatus);
+        Assert.Empty(Assert.Single(report.Files, file => !file.Result.CanOpen).SandboxStatus);
+    }
+
+    [Theory]
+    [InlineData("UPDATE demo_result SET reason='tampered'")]
+    [InlineData("UPDATE demo_run SET app_version='tampered'")]
+    [InlineData("UPDATE demo_run SET app_version=NULL")]
+    public async Task ReportRefusesChangesOutsideItsAuditedSnapshot(string sql)
+    {
+        using var repo = Open();
+        var run = await Record(repo);
+        Execute(sql);
+
+        Assert.False(repo.VerifyAudit().Valid);
+        Assert.Throws<InvalidDataException>(() => repo.ReadReport(run.Id));
+    }
+
+    [Fact]
     public async Task MatchingTailAndSourceDeletionRequiresAnIndependentCheckpoint()
     {
         using var repo = Open();
@@ -117,6 +151,7 @@ public class DemoAuditTests : IDisposable
         {
             Assert.Equal("old result", Assert.Single(repo.Latest()!.Results).Reason);
             Assert.Equal(1, repo.GetHistory().Rows.Count);
+            Assert.Null(repo.ReadReport(repo.Latest()!.Id).AppVersion);
             Assert.True(repo.VerifyAudit().Valid);
             Assert.Equal("initialized,legacy-observed,legacy-observed", Operations());
             Assert.NotEqual("2023-04-01T00:00:00.0000000+00:00", Read("SELECT recorded_at FROM demo_audit WHERE entity='run'"));

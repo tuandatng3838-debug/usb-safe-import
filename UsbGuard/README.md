@@ -33,6 +33,8 @@ Trong **Lịch sử demo**, chọn **Kiểm tra nhật ký** để kiểm tra ch
 
 Kiểm tra xác minh các bản ghi và liên kết hiện có trong cơ sở dữ liệu. Cần điểm kiểm tra được giữ độc lập để phát hiện việc xóa đồng thời phần cuối chuỗi và các bản ghi nguồn tương ứng, hoặc ghi lại toàn bộ chuỗi.
 
+Để lưu báo cáo, chọn một dòng trong **Lịch sử demo** rồi bấm **Xuất báo cáo PDF**. PDF chứa toàn bộ kết quả của phiên được chọn, gồm nguồn và thời gian phiên, phiên bản ứng dụng đã ghi, quyết định và SHA-256 của từng mẫu, lý do xử lý và trạng thái Windows Sandbox. Ứng dụng kiểm tra chuỗi audit và đọc dữ liệu báo cáo trong cùng một snapshot SQLite. Báo cáo phiên cũ hiển thị rõ khi chưa có phiên bản ứng dụng trong dữ liệu gốc.
+
 ## Phạm vi và dữ liệu
 
 Ứng dụng đọc đúng ba mẫu nhúng được ghim bằng SHA-256. Worker xử lý hai mẫu PNG đã duyệt. Máy chủ đối chiếu số byte và SHA-256 của điểm ảnh rồi tạo PNG mới. SHA-256 đầu ra cũng được ghim và đối chiếu lại mỗi lần mở. Ảnh mẫu dùng RGBA8 với alpha đục. Dữ liệu demo lưu trong `%LocalAppData%\UsbGuard\Demo` và `usbguard.db`. Mỗi yêu cầu mở chỉ chia sẻ thư mục dữ liệu riêng %UserProfile%\UsbSafeImportViews\<mã lượt mở>\files. Tệp view.wsb nằm ngoài thư mục được chia sẻ. Cấu hình Windows Sandbox tắt mạng và clipboard, đồng thời gắn thư mục ở chế độ chỉ đọc.
