@@ -1,0 +1,120 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using UsbGuard.Core;
+
+using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(50));
+await CheckRejectedInputs(deadline.Token);
+foreach (var id in new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare })
+{
+    var fixture = DemoFixtures.Get(id);
+    byte[] source = await DemoFixtures.ReadAsync(fixture, deadline.Token);
+    byte[] pixels = await LabPngWorkerHost.RunAsync(fixture, source, deadline.Token);
+    byte[] png = DemoFixtures.EncodeVerified(fixture, pixels);
+    Console.WriteLine($"{fixture.Name}: verified {pixels.Length} RGBA bytes and SHA-256 {DemoFixtureManifest.Hash(png)}");
+}
+
+var listener = new TcpListener(IPAddress.Loopback, 0);
+using var scope = new WorkerAppContainer(probe: true);
+listener.Start();
+try
+{
+    var endpoint = (IPEndPoint)listener.LocalEndpoint;
+    await CheckHostProbe(scope, listener, endpoint.Port, deadline.Token);
+    string report = await ObserveIsolatedProbe(scope, listener, (ushort)endpoint.Port, deadline.Token);
+    await CheckHostProbe(scope, listener, endpoint.Port, deadline.Token);
+
+    Console.WriteLine("AppContainer probe");
+    Console.WriteLine(report);
+    string[] results = report.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
+    if (results.Length != 2 || results[0] != "File=DENIED")
+        throw new InvalidDataException("The isolated Worker must return File=DENIED and one loopback result.");
+    Console.WriteLine(results[1] switch
+    {
+        "Loopback=DENIED" => "Loopback access explicitly denied. The listener accepted no isolated connection.",
+        "Loopback=TIMEOUT" => "No isolated loopback connection observed within the test deadline. The probe timed out.",
+        _ => throw new InvalidDataException("Unexpected isolated loopback result.")
+    });
+}
+finally { listener.Stop(); }
+
+static async Task<string> ObserveIsolatedProbe(WorkerAppContainer scope, TcpListener listener, ushort port,
+    CancellationToken token)
+{
+    using var observation = CancellationTokenSource.CreateLinkedTokenSource(token);
+    var accept = listener.AcceptTcpClientAsync(observation.Token);
+    try
+    {
+        return await LabPngWorkerHost.RunIsolationProbeAsync(scope, port, token);
+    }
+    finally
+    {
+        // Keep accepting through Worker exit and a short window for queued connections.
+        observation.CancelAfter(TimeSpan.FromSeconds(1));
+        try
+        {
+            using var connection = await accept;
+            throw new InvalidDataException("The isolated Worker reached the loopback listener.");
+        }
+        catch (OperationCanceledException) when (observation.IsCancellationRequested && !token.IsCancellationRequested)
+        {
+            if (listener.Pending())
+                throw new InvalidDataException("A connection arrived during the isolated Worker probe.");
+        }
+    }
+}
+
+static async Task CheckRejectedInputs(CancellationToken token)
+{
+    var fixture = DemoFixtures.Get(DemoFixtureId.GoldCircle);
+    byte[] changed = await DemoFixtures.ReadAsync(fixture, token);
+    changed[^1] ^= 1;
+    await ExpectRejection(fixture, changed, token);
+
+    var text = DemoFixtures.Get(DemoFixtureId.TextFake);
+    await ExpectRejection(text, await DemoFixtures.ReadAsync(text, token), token);
+    Console.WriteLine("Modified PNG and text fixture rejected.");
+}
+
+static async Task ExpectRejection(DemoFixture fixture, byte[] input, CancellationToken token)
+{
+    try { await LabPngWorkerHost.RunAsync(fixture, input, token); }
+    catch (InvalidDataException) { return; }
+    throw new InvalidOperationException($"Unexpected Worker result for {fixture.Name}.");
+}
+
+static async Task CheckHostProbe(WorkerAppContainer scope, TcpListener listener, int port, CancellationToken token)
+{
+    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+    deadline.CancelAfter(TimeSpan.FromSeconds(10));
+    var config = new ProcessStartInfo(scope.ExecutablePath)
+    {
+        UseShellExecute = false,
+        CreateNoWindow = true,
+        WorkingDirectory = Path.GetDirectoryName(scope.ExecutablePath)!,
+        RedirectStandardOutput = true
+    };
+    config.ArgumentList.Add(LabPngWorkerHost.IsolationProbeArgument);
+    config.ArgumentList.Add(port.ToString(CultureInfo.InvariantCulture));
+    config.Environment.Clear();
+    foreach (var entry in scope.WorkerEnvironment())
+        config.Environment[entry.Key] = entry.Value;
+
+    using var process = Process.Start(config) ?? throw new IOException("Cannot start the host Worker probe.");
+    try
+    {
+        string report = await process.StandardOutput.ReadToEndAsync(deadline.Token);
+        await process.WaitForExitAsync(deadline.Token);
+        report = report.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n');
+        if (process.ExitCode != 0 || report != "File=ALLOWED\nLoopback=ALLOWED")
+            throw new InvalidDataException($"Host Worker probe exited with {process.ExitCode}. Output was {report}");
+        using var accepted = await listener.AcceptTcpClientAsync(deadline.Token);
+        Console.WriteLine("Host Worker probe read the sentinel and connected to the listener.");
+    }
+    finally
+    {
+        if (!process.HasExited)
+            process.Kill();
+    }
+}

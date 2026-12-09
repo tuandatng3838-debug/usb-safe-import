@@ -14,6 +14,8 @@ internal static class Program
     // Lab worker. The caller supplies a known benign fixture on stdin, never a path.
     public static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--lab-isolation-probe")
+            return IsolationProbe.Run(args[1]);
         if (args.Length != 2 || args[0] != "--lab-png" ||
             !Enum.TryParse<DemoFixtureId>(args[1], out var id) ||
             id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare)) return 2;

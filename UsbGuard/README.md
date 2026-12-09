@@ -37,4 +37,4 @@ Kiểm tra xác minh các bản ghi và liên kết hiện có trong cơ sở d�
 
 Ngày 08/12/2026, bản Release với hotfix a23d000 hiển thị đúng hai ảnh trong Windows Sandbox 0.8.114.0. Tệp giả bị từ chối. Phép thử trong guest xác nhận có đúng hai ảnh trong thư mục được chia sẻ, thao tác ghi bị từ chối và không có tuyến IPv4 mặc định. Cấu hình đặt ClipboardRedirection thành Disable, còn ca sao chép giữa guest và host chưa chạy. Khi đã có một phiên Sandbox, ứng dụng giữ kết quả và chờ xác nhận đóng phiên. Sau khi đóng phiên cũ, nút mở hoạt động lại.
 
-Nghiệm thu USB vật lý, Group Policy và AppContainer của Worker vẫn đang chờ.
+Nghiệm thu USB vật lý và Group Policy vẫn đang chờ. Smoke Worker AppContainer trên Windows ngày 09/12/2026 đạt các kiểm tra mẫu ghim và quyền đọc tệp. Listener không nhận kết nối từ Worker cô lập trong thời hạn quan sát. [Kết quả và lệnh kiểm tra Worker](../docs/Worker-AppContainer-Lab.md)

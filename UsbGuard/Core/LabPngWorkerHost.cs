@@ -1,18 +1,42 @@
-using System.Diagnostics;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 
 namespace UsbGuard.Core;
 
-// This host accepts only a controlled lab fixture. A Job Object limits resources;
-// the worker still runs as the caller and needs separate isolation before a pilot.
+// Only pinned lab PNGs reach the no-capability AppContainer. The host owns staging and publication.
 public static class LabPngWorkerHost
 {
+    internal const string IsolationProbeArgument = "--lab-isolation-probe";
+
     public static async Task<byte[]> RunAsync(DemoFixture fixture, byte[] knownFixture, CancellationToken cancel)
     {
         fixture = DemoFixtureManifest.Get(fixture.Id);
         if (fixture.PixelHash is null || knownFixture.Length > LabPngSnapshot.MaxInputBytes ||
             !fixture.IsKnownInput(knownFixture)) throw new InvalidDataException();
+        cancel.ThrowIfCancellationRequested();
+        using var scope = new WorkerAppContainer(probe: false);
+        byte[] pixels = await RunInContainerAsync(scope, $"--lab-png {fixture.Id}", knownFixture, fixture.PixelByteCount,
+            cancel).ConfigureAwait(false);
+        if (pixels.Length != fixture.PixelByteCount) throw new InvalidDataException("Worker returned incomplete pixels.");
+        return pixels;
+    }
+
+    internal static async Task<string> RunIsolationProbeAsync(WorkerAppContainer scope, ushort loopbackPort,
+        CancellationToken cancel)
+    {
+        if (loopbackPort == 0) throw new ArgumentOutOfRangeException(nameof(loopbackPort));
+        string port = loopbackPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        byte[] report = await RunInContainerAsync(scope, $"{IsolationProbeArgument} {port}", [], 512,
+            cancel).ConfigureAwait(false);
+        scope.VerifyHostCanReadSentinel();
+        return Encoding.ASCII.GetString(report).TrimEnd('\r', '\n');
+    }
+
+    static async Task<byte[]> RunInContainerAsync(WorkerAppContainer scope, string arguments, byte[] source,
+        int outputLimit, CancellationToken cancel)
+    {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
         var token = deadline.Token;
@@ -26,44 +50,33 @@ public static class LabPngWorkerHost
         limits.ProcessMemory = (UIntPtr)(512u * 1024 * 1024);
         if (!SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf<ExtendedLimits>()))
             throw new System.ComponentModel.Win32Exception();
-        var config = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "Worker", "UsbGuard.Worker.exe"))
+        using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        token.ThrowIfCancellationRequested();
+        using var process = scope.Start(arguments, input, output, attached =>
         {
-            UseShellExecute = false, CreateNoWindow = true,
-            RedirectStandardInput = true, RedirectStandardOutput = true
-        };
-        config.ArgumentList.Add("--lab-png");
-        config.ArgumentList.Add(fixture.Id.ToString());
-        using var process = Process.Start(config) ?? throw new IOException("Cannot start worker.");
+            if (!AssignProcessToJobObject(job, attached)) throw new System.ComponentModel.Win32Exception();
+        });
         try
         {
-            // The fixed worker waits for stdin before parsing. Send bytes only after assignment.
-            if (!AssignProcessToJobObject(job, process.SafeHandle)) throw new System.ComponentModel.Win32Exception();
-            using var terminate = token.Register(() => Kill(process));
-            using (var stdin = process.StandardInput.BaseStream)
-                await stdin.WriteAsync(knownFixture.AsMemory(), token).ConfigureAwait(false);
+            using var terminate = token.Register(() => WorkerAppContainer.Stop(process));
+            await input.WriteAsync(source.AsMemory(), token).ConfigureAwait(false);
+            input.Close();
 
-            using var pixels = new MemoryStream(fixture.PixelByteCount);
+            using var pixels = new MemoryStream(outputLimit);
             var buffer = new byte[4096];
-            var stdout = process.StandardOutput.BaseStream;
             int count;
-            while ((count = await stdout.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
+            while ((count = await output.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
             {
-                if (pixels.Length + count > fixture.PixelByteCount) throw new InvalidDataException("Worker output exceeds quota.");
+                if (pixels.Length + count > outputLimit) throw new InvalidDataException("Worker output exceeds quota.");
                 pixels.Write(buffer, 0, count);
             }
-            await process.WaitForExitAsync(token).ConfigureAwait(false);
+            uint exit = await Task.Run(() => WorkerAppContainer.WaitForExit(process), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (process.ExitCode != 0 || pixels.Length != fixture.PixelByteCount)
-                throw new InvalidDataException("Worker rejected lab PNG or returned incomplete pixels.");
+            if (exit != 0) throw new InvalidDataException($"AppContainer Worker exited with 0x{exit:X8}.");
             return pixels.ToArray();
         }
-        finally { Kill(process); }
-    }
-
-    static void Kill(Process process)
-    {
-        try { if (!process.HasExited) process.Kill(); }
-        catch (InvalidOperationException) { } // Exited between check and termination.
+        finally { WorkerAppContainer.Stop(process); }
     }
 
     [StructLayout(LayoutKind.Sequential)]
