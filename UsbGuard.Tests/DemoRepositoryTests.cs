@@ -145,6 +145,40 @@ public class DemoRepositoryTests : IDisposable
         Assert.Throws<InvalidDataException>(() => repo.PrepareView(run));
     }
 
+    [Theory]
+    [InlineData("exit", "Worker lỗi hoặc kết quả khác mẫu đã duyệt.")]
+    [InlineData("timeout", "Worker vượt thời gian cho phép.")]
+    [InlineData("partial", "Worker lỗi hoặc kết quả khác mẫu đã duyệt.")]
+    public async Task WorkerFailureRecordsRejectionAndPublishesOnlyVerifiedSibling(string failure, string reason)
+    {
+        using var repo = Open();
+        var import = new DemoImport(repo, (fixture, input, _) =>
+        {
+            if (fixture.Id == DemoFixtureId.GreenSquare)
+                return Task.FromResult(DemoFixtureTests.InflatePixels(input));
+
+            return failure switch
+            {
+                "exit" => Task.FromException<byte[]>(new InvalidDataException("Worker exited unsuccessfully.")),
+                "timeout" => Task.FromException<byte[]>(new OperationCanceledException()),
+                "partial" => Task.FromResult(DemoFixtureTests.InflatePixels(input)[..^1]),
+                _ => throw new ArgumentOutOfRangeException(nameof(failure))
+            };
+        });
+
+        var run = await import.RunAsync([DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare], CancellationToken.None);
+        var rejected = Assert.Single(repo.Reload(run.Id).Results, item => !item.CanOpen);
+        Assert.Equal(DemoFixtureId.GoldCircle, rejected.FixtureId);
+        Assert.StartsWith(reason, rejected.Reason);
+        Assert.Empty(Directory.GetFileSystemEntries(Path.Combine(root, "staging")));
+
+        var exported = Assert.Single(Directory.GetFiles(Path.Combine(root, "published", run.Id.ToString("N"))));
+        Assert.Equal("green-square.png", Path.GetFileName(exported));
+        var lease = repo.PrepareView(run);
+        Assert.Equal(DemoFixtureId.GreenSquare, Assert.Single(lease.Fixtures));
+        Assert.Equal("green-square.png", Path.GetFileName(Assert.Single(Directory.GetFiles(lease.SharePath))));
+    }
+
     [Fact]
     public void SandboxConfigurationMapsOneReadOnlyGroupAndOpensOnlyItsPngs()
     {
