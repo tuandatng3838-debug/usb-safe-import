@@ -1,6 +1,6 @@
 # USB Guard
 
-Demo WinForms dùng SDK .NET 8.0.428 và sáu tệp mẫu đi kèm ứng dụng. Có thể chạy ba bước demo mà không cần cắm USB. Mục **Quản lý USB** hiển thị thiết bị Windows và quyết định của ứng dụng.
+Demo WinForms dùng SDK .NET 8.0.428 và bảy tệp mẫu đi kèm ứng dụng. Có thể chạy ba bước demo mà không cần cắm USB. Mục **Quản lý USB** hiển thị thiết bị Windows và quyết định của ứng dụng.
 
 ## Build và chạy
 
@@ -19,7 +19,7 @@ Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép ho�
 Hai PNG, một PDF, một DOCX, một XLSX và một PPTX mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker xử lý. Ứng dụng yêu cầu Defender xác nhận đúng bản sao quét. Khi Defender thiếu quyền, hết thời gian hoặc không trả xác nhận đọc được, tệp sẽ có trạng thái **Không thể mở** và lý do được lưu trong **Lịch sử demo**. Phản hồi quét bằng tiếng Anh đã được kiểm chứng trên Windows 11 Enterprise.
 
 1. Trong **Demo an toàn**, chọn **Dùng USB mẫu**.
-2. Giữ sáu tệp được chọn và bấm **Kiểm tra tệp**.
+2. Giữ bảy tệp được chọn và bấm **Kiểm tra tệp**.
 3. Kiểm tra hai PNG, `raster-sample.pdf` cùng `plain-sample.docx`, `values-sample.xlsx` và `text-slide.pptx` có nhãn **Có thể mở**. Tệp `text-fake.png` có nhãn **Không thể mở** vì sai chữ ký PNG. Bấm **Mở 6 tệp** để gửi yêu cầu mở nhóm trong Windows Sandbox. Các tab tài liệu có nút gọi trình xem tương ứng của guest.
 4. Xem kết quả và SHA-256 trong **Lịch sử demo**. Khi xem xong, đóng toàn bộ cửa sổ Windows Sandbox rồi chọn **Xác nhận Sandbox đã đóng** trong ứng dụng.
 
@@ -46,3 +46,5 @@ Dữ liệu demo lưu trong `%LocalAppData%\UsbGuard\Demo` và `usbguard.db`. M�
 Ngày 08/12/2026, bản Release với hotfix a23d000 hiển thị đúng hai ảnh trong Windows Sandbox 0.8.114.0. Tệp giả bị từ chối. Phép thử trong guest xác nhận có đúng hai ảnh trong thư mục được chia sẻ, thao tác ghi bị từ chối và không có tuyến IPv4 mặc định. Cấu hình đặt ClipboardRedirection thành Disable, còn ca sao chép giữa guest và host chưa chạy. Khi đã có một phiên Sandbox, ứng dụng giữ kết quả và chờ xác nhận đóng phiên. Sau khi đóng phiên cũ, nút mở hoạt động lại.
 
 Nghiệm thu USB vật lý và Group Policy vẫn đang chờ. Smoke Worker AppContainer trên Windows ngày 09/12/2026 đạt các kiểm tra mẫu ghim và quyền đọc tệp. Listener không nhận kết nối từ Worker cô lập trong thời hạn quan sát. [Kết quả và lệnh kiểm tra Worker](../docs/Worker-AppContainer-Lab.md)
+
+[Xem hướng dẫn bàn giao demo](../docs/Ban-Giao-Demo.md).
