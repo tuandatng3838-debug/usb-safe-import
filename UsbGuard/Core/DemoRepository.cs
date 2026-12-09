@@ -104,14 +104,14 @@ public sealed class DemoRepository : IDisposable
         int limit = fixture.Id switch
         {
             DemoFixtureId.RasterPdf => DemoFixtureManifest.PdfOutputLimit,
-            DemoFixtureId.PlainDocx => DemoFixtureManifest.DocxOutputLimit,
+            _ when fixture.IsOffice => DemoOfficePackage.MaxBytes,
             _ => MaxOutputBytes
         };
         if (file.Length <= 0 || file.Length > limit) throw new InvalidDataException("Kích thước tệp kết quả không hợp lệ.");
         byte[] bytes = new byte[checked((int)file.Length)];
         file.ReadExactly(bytes);
         if (fixture.IsPdf && !DemoFixtures.IsPdf(bytes)) throw new InvalidDataException("Đầu ra raster không có chữ ký PDF.");
-        if (fixture.IsDocx && !DemoFixtures.IsZip(bytes)) throw new InvalidDataException("Đầu ra không có chữ ký gói DOCX.");
+        if (fixture.IsOffice && !DemoFixtures.IsZip(bytes)) throw new InvalidDataException("Đầu ra không có chữ ký gói Office.");
         if (DemoFixtureManifest.Hash(bytes) != expectedHash)
             throw new InvalidDataException("Mã SHA-256 của đầu ra đã thay đổi.");
         return bytes;

@@ -38,14 +38,14 @@ public sealed class DemoDocxTests : IDisposable
         using (var zip = new ZipArchive(bytes, ZipArchiveMode.Update, leaveOpen: true))
         using (var part = zip.CreateEntry("word/comments.xml").Open())
             part.Write("<comments/>"u8);
-        Assert.Equal(DocxFailure.Unsupported, Assert.Throws<DocxFormatException>(() => LabDocxReader.Extract(bytes.ToArray())).Failure);
+        Assert.Equal(OfficeFailure.Unsupported, Assert.Throws<OfficeFormatException>(() => LabDocxReader.Extract(bytes.ToArray())).Failure);
     }
 
     [Fact]
     public void BrokenZipAndOleEnvelopeHaveDifferentOutcomes()
     {
-        Assert.Equal(DocxFailure.Invalid, Assert.Throws<DocxFormatException>(() => LabDocxReader.Extract([0x50, 0x4B, 3, 4])).Failure);
-        Assert.Equal(DocxFailure.OleContainer, Assert.Throws<DocxFormatException>(() =>
+        Assert.Equal(OfficeFailure.Invalid, Assert.Throws<OfficeFormatException>(() => LabDocxReader.Extract([0x50, 0x4B, 3, 4])).Failure);
+        Assert.Equal(OfficeFailure.OleContainer, Assert.Throws<OfficeFormatException>(() =>
             LabDocxReader.Extract([0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1])).Failure);
     }
 

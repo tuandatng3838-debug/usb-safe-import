@@ -27,9 +27,9 @@ public sealed class FixtureScanEngine : IScanEngine
         if (fixture.IsPdf)
             return Task.FromResult(DemoFixtures.IsPdf(input.Bytes.Span) ? new ScanOutcome(ScanStatus.NoDetection) :
                 new ScanOutcome(ScanStatus.Detected, "Chữ ký PDF không hợp lệ."));
-        if (fixture.IsDocx)
+        if (fixture.IsOffice)
             return Task.FromResult(DemoFixtures.IsZip(input.Bytes.Span) ? new ScanOutcome(ScanStatus.NoDetection) :
-                new ScanOutcome(ScanStatus.Detected, "Chữ ký gói DOCX không hợp lệ."));
+                new ScanOutcome(ScanStatus.Detected, "Chữ ký gói Office không hợp lệ."));
         if (fixture.PixelHash is null || !DemoFixtures.IsPng(input.Bytes.Span))
             return Task.FromResult(new ScanOutcome(ScanStatus.Detected, "Chữ ký PNG không hợp lệ."));
         return Task.FromResult(new ScanOutcome(ScanStatus.NoDetection));

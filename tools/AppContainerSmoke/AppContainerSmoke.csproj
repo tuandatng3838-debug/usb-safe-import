@@ -15,7 +15,9 @@
     <Compile Include="../../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
     <Compile Include="../../UsbGuard/Core/LabPngWorkerHost.cs" Link="Core/LabPngWorkerHost.cs" />
     <Compile Include="../../UsbGuard/Core/WorkerAppContainer.cs" Link="Core/WorkerAppContainer.cs" />
-    <EmbeddedResource Include="../../UsbGuard/DemoFixtures/*.png;../../UsbGuard/DemoFixtures/*.pdf;../../UsbGuard/DemoFixtures/*.docx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <Compile Include="../../UsbGuard/Core/DemoOfficePackage.cs" Link="Core/DemoOfficePackage.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoXlsx.cs" Link="Core/DemoXlsx.cs" />
+    <EmbeddedResource Include="../../UsbGuard/DemoFixtures/*.png;../../UsbGuard/DemoFixtures/*.pdf;../../UsbGuard/DemoFixtures/*.docx;../../UsbGuard/DemoFixtures/*.xlsx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="CopySmokeWorker" AfterTargets="Build">
     <MSBuild Projects="../../UsbGuard.Worker/UsbGuard.Worker.csproj" Targets="GetDemoWorkerFiles"

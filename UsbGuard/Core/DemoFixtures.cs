@@ -15,7 +15,7 @@ public static class DemoFixtures
     internal static int InputLimit(DemoFixture fixture) => fixture.Id switch
     {
         DemoFixtureId.RasterPdf => DemoFixtureManifest.PdfInputLimit,
-        DemoFixtureId.PlainDocx => DemoFixtureManifest.DocxInputLimit,
+        _ when fixture.IsOffice => DemoOfficePackage.MaxBytes,
         _ => LabPngSnapshot.MaxInputBytes
     };
 
@@ -34,6 +34,7 @@ public static class DemoFixtures
         fixture = Get(fixture.Id);
         if (fixture.IsPdf) return DemoPdfRaster.Encode(pixels);
         if (fixture.IsDocx) return DemoDocx.Build(pixels);
+        if (fixture.Id == DemoFixtureId.ValuesXlsx) return DemoXlsx.Build(pixels);
         if (fixture.PixelHash is null || pixels.Length != fixture.PixelByteCount ||
             DemoFixtureManifest.Hash(pixels) != fixture.PixelHash)
             throw new InvalidDataException("Kết quả Worker khác mẫu điểm ảnh đã duyệt.");

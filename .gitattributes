@@ -1,3 +1,4 @@
 *.png -text
 *.pdf binary
 *.docx binary
+*.xlsx binary

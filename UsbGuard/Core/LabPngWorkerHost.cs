@@ -21,11 +21,12 @@ public static class LabPngWorkerHost
         var (arguments, outputLength) = fixture.Id switch
         {
             DemoFixtureId.RasterPdf => ("--lab-pdf", DemoFixtureManifest.PdfPayloadLength),
-            DemoFixtureId.PlainDocx => ("--lab-docx", DemoDocxText.MaxPayload),
+            DemoFixtureId.PlainDocx => ("--lab-docx", DemoOfficePackage.MaxPayload),
+            DemoFixtureId.ValuesXlsx => ("--lab-xlsx", DemoOfficePackage.MaxPayload),
             _ => ($"--lab-png {fixture.Id}", fixture.PixelByteCount)
         };
         byte[] pixels = await RunInContainerAsync(scope, arguments, knownFixture, outputLength, cancel).ConfigureAwait(false);
-        if (!fixture.IsDocx && pixels.Length != outputLength) throw new InvalidDataException("Worker returned incomplete pixels.");
+        if (!fixture.IsOffice && pixels.Length != outputLength) throw new InvalidDataException("Worker returned incomplete pixels.");
         return pixels;
     }
 
@@ -79,8 +80,8 @@ public static class LabPngWorkerHost
             }
             uint exit = await Task.Run(() => WorkerAppContainer.WaitForExit(process), token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (arguments == "--lab-docx" && exit is >= (uint)DocxFailure.Invalid and <= (uint)DocxFailure.Unsupported)
-                throw new DocxFormatException((DocxFailure)exit);
+            if ((arguments is "--lab-docx" or "--lab-xlsx") && exit is >= (uint)OfficeFailure.Invalid and <= (uint)OfficeFailure.Unsupported)
+                throw new OfficeFormatException((OfficeFailure)exit);
             if (exit != 0) throw new InvalidDataException($"AppContainer Worker exited with 0x{exit:X8}.");
             return pixels.ToArray();
         }

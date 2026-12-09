@@ -19,7 +19,9 @@ internal static class Program
         if (args is ["--lab-pdf"])
             return LabPdfWorker.RunAsync().GetAwaiter().GetResult();
         if (args is ["--lab-docx"])
-            return RunDocx();
+            return RunOffice(DemoFixtureId.PlainDocx, LabDocxReader.Extract);
+        if (args is ["--lab-xlsx"])
+            return RunOffice(DemoFixtureId.ValuesXlsx, LabXlsxReader.Extract);
         if (args.Length != 2 || args[0] != "--lab-png" ||
             !Enum.TryParse<DemoFixtureId>(args[1], out var id) ||
             id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare)) return 2;
@@ -68,21 +70,21 @@ internal static class Program
         }
     }
 
-    static int RunDocx()
+    static int RunOffice(DemoFixtureId fixtureId, Func<byte[], byte[]> extract)
     {
         try
         {
             using var input = Console.OpenStandardInput();
-            var bytes = new byte[DemoFixtureManifest.DocxInputLimit + 1];
+            var bytes = new byte[DemoOfficePackage.MaxBytes + 1];
             int count = input.ReadAtLeast(bytes, bytes.Length, false);
-            if (count > DemoFixtureManifest.DocxInputLimit ||
-                !DemoFixtureManifest.Get(DemoFixtureId.PlainDocx).IsKnownInput(bytes.AsSpan(0, count))) return 2;
-            byte[] text = LabDocxReader.Extract(bytes[..count]);
+            if (count > DemoOfficePackage.MaxBytes ||
+                !DemoFixtureManifest.Get(fixtureId).IsKnownInput(bytes.AsSpan(0, count))) return 2;
+            byte[] text = extract(bytes[..count]);
             using var output = Console.OpenStandardOutput();
             output.Write(text);
             return 0;
         }
-        catch (DocxFormatException ex) { return (int)ex.Failure; }
+        catch (OfficeFormatException ex) { return (int)ex.Failure; }
         catch (IOException) { return 1; }
     }
 

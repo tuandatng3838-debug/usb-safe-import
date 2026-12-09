@@ -6,7 +6,7 @@ using UsbGuard.Core;
 
 using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(50));
 await CheckRejectedInputs(deadline.Token);
-foreach (var id in new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.RasterPdf, DemoFixtureId.PlainDocx })
+foreach (var id in new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.RasterPdf, DemoFixtureId.PlainDocx, DemoFixtureId.ValuesXlsx })
 {
     var fixture = DemoFixtures.Get(id);
     byte[] source = await DemoFixtures.ReadAsync(fixture, deadline.Token);
@@ -82,7 +82,11 @@ static async Task CheckRejectedInputs(CancellationToken token)
     byte[] changedDocx = await DemoFixtures.ReadAsync(docx, token);
     changedDocx[^1] ^= 1;
     await ExpectRejection(docx, changedDocx, token);
-    Console.WriteLine("Modified PNG, PDF and DOCX, and the text fixture were rejected.");
+    var xlsx = DemoFixtures.Get(DemoFixtureId.ValuesXlsx);
+    byte[] changedXlsx = await DemoFixtures.ReadAsync(xlsx, token);
+    changedXlsx[^1] ^= 1;
+    await ExpectRejection(xlsx, changedXlsx, token);
+    Console.WriteLine("Modified PNG, PDF, DOCX and XLSX, and the text fixture were rejected.");
 }
 
 static async Task ExpectRejection(DemoFixture fixture, byte[] input, CancellationToken token)
