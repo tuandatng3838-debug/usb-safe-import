@@ -16,6 +16,8 @@ internal static class Program
     {
         if (args.Length == 2 && args[0] == "--lab-isolation-probe")
             return IsolationProbe.Run(args[1]);
+        if (args is ["--lab-pdf"])
+            return LabPdfWorker.RunAsync().GetAwaiter().GetResult();
         if (args.Length != 2 || args[0] != "--lab-png" ||
             !Enum.TryParse<DemoFixtureId>(args[1], out var id) ||
             id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare)) return 2;

@@ -102,7 +102,8 @@ public sealed class DemoImport(DemoRepository repository,
         string expectedHash = DemoFixtureManifest.Hash(output);
         await File.WriteAllBytesAsync(path, output, cancel).ConfigureAwait(false);
         repository.ReadVerified(path, fixture.Id, expectedHash);
-        return new(fixture.Id, fixture.InputHash, expectedHash, AuditedReason("PNG đã tạo lại và xác minh điểm ảnh."));
+        string reason = fixture.IsPdf ? "PDF đã dựng lại từ ảnh của hai trang." : "PNG đã tạo lại và xác minh điểm ảnh.";
+        return new(fixture.Id, fixture.InputHash, expectedHash, AuditedReason(reason));
     }
 
     static async Task<ScanOutcome> ScanAsync(IScanEngine scanEngine, ScanInput input, CancellationToken cancel)

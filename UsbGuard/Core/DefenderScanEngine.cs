@@ -17,9 +17,10 @@ public sealed class DefenderScanEngine : IScanEngine
     {
         cancel.ThrowIfCancellationRequested();
         var fixture = DemoFixtureManifest.Get(input.FixtureId);
-        if (fixture.PixelHash is null || input.Sha256 != fixture.InputHash ||
-            input.Bytes.Length > LabPngSnapshot.MaxInputBytes || !fixture.IsKnownInput(input.Bytes.Span))
-            return new(ScanStatus.Detected, "Tệp nằm ngoài bộ PNG đã duyệt.");
+        int limit = fixture.IsPdf ? DemoFixtureManifest.PdfInputLimit : LabPngSnapshot.MaxInputBytes;
+        if (!fixture.CanSanitize || input.Sha256 != fixture.InputHash ||
+            input.Bytes.Length > limit || !fixture.IsKnownInput(input.Bytes.Span))
+            return new(ScanStatus.Detected, "Tệp nằm ngoài bộ mẫu đã duyệt.");
 
         string? scanner = FindScanner();
         if (scanner is null) return new(ScanStatus.Unavailable, "Không tìm thấy Microsoft Defender.");

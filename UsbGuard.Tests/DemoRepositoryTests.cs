@@ -24,7 +24,8 @@ public class DemoRepositoryTests : IDisposable
         string share;
         using (var repo = Open())
         {
-            var run = await Import(repo).RunAsync(Enum.GetValues<DemoFixtureId>(), CancellationToken.None);
+            var run = await Import(repo).RunAsync([DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.TextFake],
+                CancellationToken.None);
             Assert.Equal(2, run.Results.Count(result => result.CanOpen));
             Assert.Equal("Chữ ký PNG không hợp lệ. [fixture-rules/v1: Detected]",
                 run.Results.Single(r => r.FixtureId == DemoFixtureId.TextFake).Reason);
@@ -178,6 +179,64 @@ public class DemoRepositoryTests : IDisposable
         var lease = repo.PrepareView(run);
         Assert.Equal(DemoFixtureId.GreenSquare, Assert.Single(lease.Fixtures));
         Assert.Equal("green-square.png", Path.GetFileName(Assert.Single(Directory.GetFiles(lease.SharePath))));
+    }
+
+    [Fact]
+    public async Task RasterPdfAndPngArePublishedTogetherWithoutCopyingTheInputPdf()
+    {
+        using var repo = Open();
+        var import = new DemoImport(repo, (fixture, input, _) => Task.FromResult(fixture.IsPdf
+            ? new byte[DemoFixtureManifest.PdfPayloadLength] : DemoFixtureTests.InflatePixels(input)));
+        var run = await import.RunAsync([DemoFixtureId.RasterPdf, DemoFixtureId.GoldCircle], CancellationToken.None);
+        var pdf = Assert.Single(run.Results, item => item.FixtureId == DemoFixtureId.RasterPdf);
+        Assert.True(pdf.CanOpen);
+        Assert.NotEqual(pdf.InputHash, pdf.OutputHash);
+        var lease = repo.PrepareView(run);
+        Assert.Equal(new[] { "gold-circle.png", "raster-sample.pdf" },
+            Directory.GetFiles(lease.SharePath).Select(Path.GetFileName).Order().ToArray());
+        byte[] output = File.ReadAllBytes(Path.Combine(lease.SharePath, pdf.Name));
+        Assert.Equal(pdf.OutputHash, DemoFixtureManifest.Hash(output));
+        Assert.StartsWith("%PDF-1.4", Encoding.ASCII.GetString(output, 0, 8));
+        var config = XDocument.Parse(SandboxLauncher.BuildConfiguration(lease.SharePath, lease.Fixtures));
+        string command = Assert.Single(config.Descendants("Command")).Value;
+        string script = Encoding.Unicode.GetString(Convert.FromBase64String(command.Split(' ')[^1]));
+        Assert.Contains("raster-sample.pdf", script);
+        Assert.Contains("Start-Process -FilePath", script);
+        Assert.Equal("Disable", (string?)config.Root!.Element("Networking"));
+    }
+
+    [Fact]
+    public async Task RasterPdfWithForgedDatabaseHashCannotOpen()
+    {
+        using var repo = Open();
+        var import = new DemoImport(repo, (_, _, _) => Task.FromResult(new byte[DemoFixtureManifest.PdfPayloadLength]));
+        var run = await import.RunAsync([DemoFixtureId.RasterPdf], CancellationToken.None);
+        var original = Assert.Single(run.Results);
+        Assert.True(original.CanOpen);
+        byte[] replacement = "%PDF-1.4\nfixture replaced"u8.ToArray();
+        string path = Path.Combine(root, "published", run.Id.ToString("N"), original.Name);
+        File.WriteAllBytes(path, replacement);
+        using (var db = new SqliteConnection($"Data Source={Database};Pooling=False"))
+        {
+            db.Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "UPDATE demo_result SET output_hash=$hash";
+            command.Parameters.AddWithValue("$hash", DemoFixtureManifest.Hash(replacement));
+            command.ExecuteNonQuery();
+        }
+        var displayed = repo.Reload(run.Id);
+        Assert.False(Assert.Single(displayed.Results).CanOpen);
+        Assert.Throws<InvalidDataException>(() => repo.PrepareView(displayed));
+    }
+
+    [Fact]
+    public async Task PartialRasterPdfPayloadIsRejected()
+    {
+        using var repo = Open();
+        var import = new DemoImport(repo, (_, _, _) => Task.FromResult(new byte[DemoFixtureManifest.PdfPayloadLength - 1]));
+        var run = await import.RunAsync([DemoFixtureId.RasterPdf], CancellationToken.None);
+        Assert.False(Assert.Single(repo.Reload(run.Id).Results).CanOpen);
+        Assert.Empty(Directory.GetFiles(Path.Combine(root, "published", run.Id.ToString("N"))));
     }
 
     [Fact]

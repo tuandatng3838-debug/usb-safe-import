@@ -34,7 +34,7 @@ public static class DemoReportPdf
         AddField(section, "Mã phiên", report.RunId.ToString("N"));
         AddField(section, "Thời gian (UTC)", report.TimeUtc);
         AddField(section, "Nguồn phiên", "Bộ mẫu demo nhúng trong USB Safe Import");
-        AddField(section, "Chính sách", "Chỉ xử lý các PNG mẫu đã ghim SHA-256 qua các kiểm tra bắt buộc.");
+        AddField(section, "Chính sách", "Chỉ xử lý tệp mẫu đã ghim SHA-256 qua các kiểm tra bắt buộc.");
         AddField(section, "Bản ứng dụng lúc nhập", report.AppVersion ?? "Phiên cũ chưa ghi phiên bản");
         AddField(section, "Đối chiếu nhật ký", $"{report.AuditEvents} sự kiện khớp chuỗi và dữ liệu SQLite hiện có.");
 
@@ -49,7 +49,9 @@ public static class DemoReportPdf
             heading.Format.KeepWithNext = true;
             AddField(section, "Quyết định đã ghi", item.CanOpen ? "Có thể mở" : "Không thể mở");
             AddField(section, "Kiểm tra và xử lý", item.Reason);
-            AddField(section, "Tái tạo nội dung (CDR)", item.OutputHash is null ? "Không ghi nhận đầu ra" : "PNG đã được tái tạo và xác minh");
+            string cdr = item.OutputHash is null ? "Không ghi nhận đầu ra" :
+                DemoFixtures.Get(item.FixtureId).IsPdf ? "PDF đã được dựng lại từ ảnh" : "PNG đã được tái tạo và xác minh";
+            AddField(section, "Tái tạo nội dung (CDR)", cdr);
             AddField(section, "SHA-256 đầu vào", item.InputHash ?? "Không ghi nhận");
             AddField(section, "SHA-256 đầu ra", item.OutputHash ?? "Không ghi nhận");
             AddField(section, "Windows Sandbox", file.SandboxStatus.Length == 0 ? "Chưa có yêu cầu mở được ghi nhận" : file.SandboxStatus);

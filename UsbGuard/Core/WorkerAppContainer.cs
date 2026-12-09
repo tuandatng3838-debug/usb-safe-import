@@ -22,7 +22,7 @@ internal sealed class WorkerAppContainer : IDisposable
 
     public WorkerAppContainer(bool probe)
     {
-        int result = CreateAppContainerProfile(profile, "USB Guard Worker", "Fixed PNG fixture worker",
+        int result = CreateAppContainerProfile(profile, "USB Guard Worker", "Fixed fixture worker",
             IntPtr.Zero, 0, out sid);
         if (result < 0) throw new IOException($"CreateAppContainerProfile failed (0x{result:X8}).");
         DirectoryInfo? prepared = null;
@@ -37,7 +37,8 @@ internal sealed class WorkerAppContainer : IDisposable
             Allow(root, identity, FileSystemRights.Traverse, InheritanceFlags.None);
             Allow(code, identity, FileSystemRights.ReadAndExecute, InheritanceFlags.ObjectInherit | InheritanceFlags.ContainerInherit);
             foreach (string name in new[] { WorkerName, "UsbGuard.Worker.dll",
-                "UsbGuard.Worker.deps.json", "UsbGuard.Worker.runtimeconfig.json" })
+                "UsbGuard.Worker.deps.json", "UsbGuard.Worker.runtimeconfig.json",
+                "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll" })
             {
                 using var source = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Worker", name));
                 using var destination = new FileStream(Path.Combine(code.FullName, name), FileMode.CreateNew, FileAccess.Write);

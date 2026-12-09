@@ -2,17 +2,26 @@ using System.Security.Cryptography;
 
 namespace UsbGuard.Core;
 
-public enum DemoFixtureId { GoldCircle, GreenSquare, TextFake }
+public enum DemoFixtureId { GoldCircle, GreenSquare, TextFake, RasterPdf }
 
 public sealed record DemoFixture(DemoFixtureId Id, string Name, string InputHash,
     int Width, int Height, string? PixelHash, string? OutputHash)
 {
     public int PixelByteCount => checked(Width * Height * 4);
+    public bool IsPdf => Id == DemoFixtureId.RasterPdf;
+    public bool CanSanitize => PixelHash is not null || IsPdf;
     public bool IsKnownInput(ReadOnlySpan<byte> bytes) => DemoFixtureManifest.Hash(bytes) == InputHash;
 }
 
 public static class DemoFixtureManifest
 {
+    public const int PdfPageCount = 2;
+    public const int PdfWidth = 640, PdfHeight = 480;
+    public const int PdfWidthPoints = 320, PdfHeightPoints = 240;
+    public const int PdfInputLimit = 128 * 1024;
+    public const int PdfPayloadLength = PdfPageCount * PdfWidth * PdfHeight * 3;
+    public const int PdfOutputLimit = PdfPayloadLength + 64 * 1024;
+
     public static DemoFixture Get(DemoFixtureId id) => id switch
     {
         DemoFixtureId.GoldCircle => new(id, "gold-circle.png",
@@ -25,6 +34,8 @@ public static class DemoFixtureManifest
             "41CF605EBA27AF9F281D59084B5D9884316F167640531E0E32498B548B7E2EA3"),
         DemoFixtureId.TextFake => new(id, "text-fake.png",
             "2CF6813CE2B0E5F89CFAB1214639C90E3EB6FC7F2BB589808948A5B2BB504535", 0, 0, null, null),
+        DemoFixtureId.RasterPdf => new(id, "raster-sample.pdf",
+            "CFB52A067403DB005564A34406705A2083F677617A23AC3BAE3C03BBF18DB279", 0, 0, null, null),
         _ => throw new ArgumentOutOfRangeException(nameof(id))
     };
 

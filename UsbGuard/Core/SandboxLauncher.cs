@@ -30,13 +30,13 @@ public static class SandboxLauncher
         return SandboxSessionState.NoRunning;
     }
 
-    public static string BuildConfiguration(string cleanFolder, IReadOnlyList<DemoFixtureId> pictures)
+    public static string BuildConfiguration(string cleanFolder, IReadOnlyList<DemoFixtureId> fixtures)
     {
-        if (pictures.Count is < 1 or > 2 || pictures.Count != pictures.Distinct().Count() ||
-            pictures.Any(id => id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare)))
-            throw new InvalidDataException("Nhóm ảnh mở trong Windows Sandbox không hợp lệ.");
+        if (fixtures.Count is < 1 or > 3 || fixtures.Count != fixtures.Distinct().Count() ||
+            fixtures.Any(id => id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare or DemoFixtureId.RasterPdf)))
+            throw new InvalidDataException("Nhóm tệp mở trong Windows Sandbox không hợp lệ.");
         string host = SecurityElement.Escape(Path.GetFullPath(cleanFolder));
-        string list = string.Join(", ", pictures.Select(id => $"'{GuestFolder}\\{DemoFixtures.Get(id).Name}'"));
+        string list = string.Join(", ", fixtures.Select(id => $"'{GuestFolder}\\{DemoFixtures.Get(id).Name}'"));
         string script = $$"""
             Add-Type -AssemblyName System.Windows.Forms
             Add-Type -AssemblyName System.Drawing
@@ -52,6 +52,20 @@ public static class SandboxLauncher
                 foreach ($path in @({{list}})) {
                     $page = New-Object System.Windows.Forms.TabPage
                     $page.Text = [System.IO.Path]::GetFileName($path)
+                    if ([System.IO.Path]::GetExtension($path) -eq '.pdf') {
+                        $open = New-Object System.Windows.Forms.Button
+                        $open.Text = 'Open PDF in the Sandbox viewer'
+                        $open.AutoSize = $true
+                        $open.Tag = $path
+                        $open.Add_Click({ param($sender, $eventArgs)
+                            try { Start-Process -FilePath $sender.Tag -ErrorAction Stop } catch {
+                                [void][System.Windows.Forms.MessageBox]::Show('The Sandbox PDF viewer could not start.')
+                            }
+                        })
+                        $page.Controls.Add($open)
+                        $tabs.TabPages.Add($page)
+                        continue
+                    }
                     try {
                         $image = [System.Drawing.Image]::FromFile($path)
                         $images += $image

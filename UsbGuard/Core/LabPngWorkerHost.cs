@@ -5,7 +5,7 @@ using Microsoft.Win32.SafeHandles;
 
 namespace UsbGuard.Core;
 
-// Only pinned lab PNGs reach the no-capability AppContainer. The host owns staging and publication.
+// Only pinned lab fixtures reach the no-capability AppContainer. The host owns staging and publication.
 public static class LabPngWorkerHost
 {
     internal const string IsolationProbeArgument = "--lab-isolation-probe";
@@ -13,13 +13,15 @@ public static class LabPngWorkerHost
     public static async Task<byte[]> RunAsync(DemoFixture fixture, byte[] knownFixture, CancellationToken cancel)
     {
         fixture = DemoFixtureManifest.Get(fixture.Id);
-        if (fixture.PixelHash is null || knownFixture.Length > LabPngSnapshot.MaxInputBytes ||
+        int limit = fixture.IsPdf ? DemoFixtureManifest.PdfInputLimit : LabPngSnapshot.MaxInputBytes;
+        if (!fixture.CanSanitize || knownFixture.Length > limit ||
             !fixture.IsKnownInput(knownFixture)) throw new InvalidDataException();
         cancel.ThrowIfCancellationRequested();
         using var scope = new WorkerAppContainer(probe: false);
-        byte[] pixels = await RunInContainerAsync(scope, $"--lab-png {fixture.Id}", knownFixture, fixture.PixelByteCount,
-            cancel).ConfigureAwait(false);
-        if (pixels.Length != fixture.PixelByteCount) throw new InvalidDataException("Worker returned incomplete pixels.");
+        int outputLength = fixture.IsPdf ? DemoFixtureManifest.PdfPayloadLength : fixture.PixelByteCount;
+        string arguments = fixture.IsPdf ? "--lab-pdf" : $"--lab-png {fixture.Id}";
+        byte[] pixels = await RunInContainerAsync(scope, arguments, knownFixture, outputLength, cancel).ConfigureAwait(false);
+        if (pixels.Length != outputLength) throw new InvalidDataException("Worker returned incomplete pixels.");
         return pixels;
     }
 

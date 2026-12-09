@@ -9,6 +9,7 @@ public static class DemoFixtures
     public static DemoFixture Get(DemoFixtureId id) => DemoFixtureManifest.Get(id);
 
     public static bool IsPng(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Signature);
+    public static bool IsPdf(ReadOnlySpan<byte> bytes) => bytes.StartsWith("%PDF-"u8);
 
     public static async Task<byte[]> ReadAsync(DemoFixture fixture, CancellationToken cancel)
     {
@@ -23,6 +24,7 @@ public static class DemoFixtures
     public static byte[] EncodeVerified(DemoFixture fixture, byte[] pixels)
     {
         fixture = Get(fixture.Id);
+        if (fixture.IsPdf) return DemoPdfRaster.Encode(pixels);
         if (fixture.PixelHash is null || pixels.Length != fixture.PixelByteCount ||
             DemoFixtureManifest.Hash(pixels) != fixture.PixelHash)
             throw new InvalidDataException("Kết quả Worker khác mẫu điểm ảnh đã duyệt.");

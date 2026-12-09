@@ -9,10 +9,11 @@
     <ProjectReference Include="../../UsbGuard.Worker/UsbGuard.Worker.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="../../UsbGuard/Core/DemoFixtureManifest.cs" Link="Core/DemoFixtureManifest.cs" />
     <Compile Include="../../UsbGuard/Core/DemoFixtures.cs" Link="Core/DemoFixtures.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoPdfRaster.cs" Link="Core/DemoPdfRaster.cs" />
     <Compile Include="../../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
     <Compile Include="../../UsbGuard/Core/LabPngWorkerHost.cs" Link="Core/LabPngWorkerHost.cs" />
     <Compile Include="../../UsbGuard/Core/WorkerAppContainer.cs" Link="Core/WorkerAppContainer.cs" />
-    <EmbeddedResource Include="../../UsbGuard/DemoFixtures/*.png" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../UsbGuard/DemoFixtures/*.png;../../UsbGuard/DemoFixtures/*.pdf" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="CopySmokeWorker" AfterTargets="Build">
     <MSBuild Projects="../../UsbGuard.Worker/UsbGuard.Worker.csproj" Targets="GetDemoWorkerFiles"

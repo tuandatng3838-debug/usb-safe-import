@@ -95,14 +95,17 @@ public sealed class DemoRepository : IDisposable
 
     internal byte[] ReadVerified(string path, DemoFixtureId fixtureId, string expectedHash)
     {
-        if (DemoFixtures.Get(fixtureId).OutputHash != expectedHash)
+        var fixture = DemoFixtures.Get(fixtureId);
+        if (!fixture.CanSanitize || (!fixture.IsPdf && fixture.OutputHash != expectedHash))
             throw new InvalidDataException("SHA-256 lưu trong phiên không khớp đầu ra mẫu.");
         if (File.GetAttributes(path).HasFlag(FileAttributes.ReparsePoint))
             throw new InvalidDataException("Tệp kết quả đã bị chuyển hướng.");
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (file.Length is <= 0 or > MaxOutputBytes) throw new InvalidDataException("Kích thước PNG kết quả không hợp lệ.");
+        int limit = fixture.IsPdf ? DemoFixtureManifest.PdfOutputLimit : MaxOutputBytes;
+        if (file.Length <= 0 || file.Length > limit) throw new InvalidDataException("Kích thước tệp kết quả không hợp lệ.");
         byte[] bytes = new byte[checked((int)file.Length)];
         file.ReadExactly(bytes);
+        if (fixture.IsPdf && !DemoFixtures.IsPdf(bytes)) throw new InvalidDataException("Đầu ra raster không có chữ ký PDF.");
         if (DemoFixtureManifest.Hash(bytes) != expectedHash)
             throw new InvalidDataException("Mã SHA-256 của đầu ra đã thay đổi.");
         return bytes;
@@ -149,23 +152,35 @@ public sealed class DemoRepository : IDisposable
 
     DemoRun ReadRun(SqliteConnection db, Guid id)
     {
+        using var txn = db.BeginTransaction(deferred: true);
         using var cmd = Command(db, "SELECT fixture,input_hash,output_hash,reason FROM demo_result WHERE run_id=$id ORDER BY fixture",
             ("$id", id.ToString("N")));
-        using var rows = cmd.ExecuteReader();
+        cmd.Transaction = txn;
         var results = new List<DemoResult>();
-        while (rows.Read())
+        using (var rows = cmd.ExecuteReader())
         {
-            var result = new DemoResult((DemoFixtureId)rows.GetInt32(0), rows.IsDBNull(1) ? null : rows.GetString(1),
-                rows.IsDBNull(2) ? null : rows.GetString(2), rows.GetString(3));
-            if (result.OutputHash is string hash)
+            while (rows.Read())
+                results.Add(new DemoResult((DemoFixtureId)rows.GetInt32(0), rows.IsDBNull(1) ? null : rows.GetString(1),
+                    rows.IsDBNull(2) ? null : rows.GetString(2), rows.GetString(3)));
+        }
+        bool pdfAudited = results.Any(item => item.CanOpen && item.FixtureId == DemoFixtureId.RasterPdf) &&
+            DemoAudit.VerifySnapshot(db, txn).Valid;
+        for (int i = 0; i < results.Count; i++)
+        {
+            var result = results[i];
+            if (result.OutputHash is not string hash) continue;
+            var fixture = DemoFixtures.Get(result.FixtureId);
+            try
             {
-                try { ReadVerified(Path.Combine(DirectoryFor(published, id), result.Name), result.FixtureId, hash); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-                {
-                    result = result with { OutputHash = null, Reason = "Không tìm thấy đầu ra nguyên vẹn." };
-                }
+                if (fixture.IsPdf && (!pdfAudited || fixture.InputHash != result.InputHash))
+                    throw new InvalidDataException("PDF không khớp nhật ký đã ghi.");
+                ReadVerified(Path.Combine(DirectoryFor(published, id), result.Name), result.FixtureId, hash);
             }
-            results.Add(result);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                string reason = fixture.IsPdf ? "Đầu ra PDF không nguyên vẹn hoặc không khớp nhật ký." : "Không tìm thấy đầu ra nguyên vẹn.";
+                results[i] = result with { OutputHash = null, Reason = reason };
+            }
         }
         return new DemoRun(id, results);
     }

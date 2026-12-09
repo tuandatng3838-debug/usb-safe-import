@@ -20,9 +20,13 @@ public sealed class FixtureScanEngine : IScanEngine
     {
         cancel.ThrowIfCancellationRequested();
         var fixture = DemoFixtureManifest.Get(input.FixtureId);
-        if (input.Bytes.Length > LabPngSnapshot.MaxInputBytes || fixture.InputHash != input.Sha256 ||
+        int limit = fixture.IsPdf ? DemoFixtureManifest.PdfInputLimit : LabPngSnapshot.MaxInputBytes;
+        if (input.Bytes.Length > limit || fixture.InputHash != input.Sha256 ||
             !fixture.IsKnownInput(input.Bytes.Span))
             return Task.FromResult(new ScanOutcome(ScanStatus.Detected, "Tệp mẫu không khớp SHA-256."));
+        if (fixture.IsPdf)
+            return Task.FromResult(DemoFixtures.IsPdf(input.Bytes.Span) ? new ScanOutcome(ScanStatus.NoDetection) :
+                new ScanOutcome(ScanStatus.Detected, "Chữ ký PDF không hợp lệ."));
         if (fixture.PixelHash is null || !DemoFixtures.IsPng(input.Bytes.Span))
             return Task.FromResult(new ScanOutcome(ScanStatus.Detected, "Chữ ký PNG không hợp lệ."));
         return Task.FromResult(new ScanOutcome(ScanStatus.NoDetection));

@@ -1,6 +1,6 @@
 # GH-1 Windows Worker checkpoint
 
-The demo sends the two pinned PNGs over stdin and reads bounded RGBA output over stdout. The host checks the manifest before starting a worker and verifies the pixel and re-encoded PNG hashes before publication. The Worker checks the input hash again before decoding. The launch uses a fresh AppContainer profile and two inherited pipe handles. The host verifies the profile SID and zero token capabilities and assigns the suspended process to a single-process, 512 MiB Job Object before resuming it. Any launch or isolation setup error fails the import.
+The demo sends two pinned PNGs and a pinned two-page PDF over stdin. The Worker checks each input hash before decoding. The host verifies the PNG pixel and output hashes before publication. For the PDF, the Worker renders the pages and returns exactly 1,843,200 RGB bytes. The host constructs a new image-only PDF and checks its recorded output hash and audit chain before sharing it. The launch uses a fresh AppContainer profile and two inherited pipe handles. The host verifies the profile SID and zero token capabilities and assigns the suspended process to a single-process, 512 MiB Job Object before resuming it. Any launch or isolation setup error fails the import.
 
 ## Windows smoke
 
@@ -17,7 +17,7 @@ dotnet run --project tools/AppContainerSmoke/AppContainerSmoke.csproj -c Release
 if ($LASTEXITCODE -ne 0) { throw "AppContainer smoke failed" }
 ```
 
-The smoke rejects the modified PNG and text fixture, then verifies 36,864 RGBA bytes and the pinned output SHA-256 for each approved PNG. It runs the same Worker executable outside AppContainer before and after the isolated probe, with the same sentinel, allowed environment and IPv4 loopback listener. Each control must read the sentinel and establish a connection that the listener accepts.
+The smoke rejects modified PNG and PDF bytes and the text fixture. It verifies 36,864 RGBA bytes and the pinned output SHA-256 for each approved PNG, then verifies the PDF's RGB payload size and produces a hash of the reconstructed PDF. It runs the same Worker executable outside AppContainer before and after the isolated probe, with the same sentinel, allowed environment and IPv4 loopback listener. Each control must read the sentinel and establish a connection that the listener accepts.
 
 The isolated run must report `File=DENIED`. The listener watches throughout the isolated run and for one second after Worker exit. Any accepted or pending connection fails the smoke. `Loopback=DENIED` records an explicit socket access denial. `Loopback=TIMEOUT` with an empty accept queue records no connection observed within the deadline. Unexpected output, socket errors or Worker exit codes fail the smoke.
 

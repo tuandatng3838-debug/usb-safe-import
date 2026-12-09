@@ -15,6 +15,7 @@
     <Compile Include="../UsbGuard/Core/DevicePolicy.cs" Link="Core/DevicePolicy.cs" />
     <Compile Include="../UsbGuard/Core/DeviceTrustStore.cs" Link="Core/DeviceTrustStore.cs" />
     <Compile Include="../UsbGuard/Core/DemoFixtures.cs" Link="Core/DemoFixtures.cs" />
+    <Compile Include="../UsbGuard/Core/DemoPdfRaster.cs" Link="Core/DemoPdfRaster.cs" />
     <Compile Include="../UsbGuard/Core/DemoFixtureManifest.cs" Link="Core/DemoFixtureManifest.cs" />
     <Compile Include="../UsbGuard/Core/DemoImport.cs" Link="Core/DemoImport.cs" />
     <Compile Include="../UsbGuard/Core/FixtureScanEngine.cs" Link="Core/FixtureScanEngine.cs" />
@@ -25,7 +26,7 @@
     <Compile Include="../UsbGuard/Core/SandboxLauncher.cs" Link="Core/SandboxLauncher.cs" />
     <Compile Include="../UsbGuard/Core/SandboxSessionProbe.cs" Link="Core/SandboxSessionProbe.cs" />
     <Compile Include="../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
-    <EmbeddedResource Include="../UsbGuard/DemoFixtures/*.png" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../UsbGuard/DemoFixtures/*.png;../UsbGuard/DemoFixtures/*.pdf" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
     <Compile Include="../UsbGuard/Core/Helper/HelperAuthorization.cs" Link="Core/Helper/HelperAuthorization.cs" />
     <Compile Include="../UsbGuard/Core/Helper/HelperTransactions.cs" Link="Core/Helper/HelperTransactions.cs" />
   </ItemGroup>
