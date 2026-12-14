@@ -7,20 +7,36 @@ public partial class MainForm
 {
     enum DemoStep { Device, Files, Results }
 
+    static readonly Color DemoTeal = Color.FromArgb(0, 98, 87);
+    static readonly Color DemoWarning = Color.FromArgb(153, 83, 0);
+    static readonly DemoFixtureId[] DemoPngs = [DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.TextFake];
+    static readonly DeviceSnapshot SimulatedVolume = new(Guid.Empty, "SIMULATED-PNG", null, null, null,
+        @"simulation:\", true, "embedded-png");
     readonly Panel _demoStart = new() { Dock = DockStyle.Fill };
     readonly Panel _demoChoose = new() { Dock = DockStyle.Fill };
     readonly Panel _demoShow = new() { Dock = DockStyle.Fill };
-    readonly Label _demoHeading = new() { Dock = DockStyle.Top, Height = 36, AutoEllipsis = true };
-    readonly Label _demoStatus = new() { Dock = DockStyle.Bottom, Height = 46, AutoEllipsis = true };
-    readonly Button _demoUse = new() { Text = "Dùng USB mẫu", AutoSize = true };
+    readonly Label _demoHeading = new() { AutoSize = true };
+    readonly Label _demoSource = new() { AutoSize = true };
+    readonly Label _demoStatus = new() { AutoSize = true, Dock = DockStyle.Bottom, AccessibleName = "Trạng thái lượt nhập" };
+    readonly Label[] _demoSteps = [new() { AutoSize = true }, new() { AutoSize = true }, new() { AutoSize = true }];
+    readonly Button _demoUse = new() { Text = "Chỉ dùng lần này", AutoSize = true };
+    readonly Button _demoAttach = new() { Text = "Cắm USB mô phỏng", AutoSize = true };
+    readonly Button _demoDetach = new() { Text = "Mô phỏng rút USB", AutoSize = true };
     readonly Button _demoResume = new() { Text = "Xem kết quả gần nhất", AutoSize = true };
     readonly Button _demoCheck = new() { Text = "Kiểm tra tệp", AutoSize = true };
     readonly Button _demoCancelButton = new() { Text = "Hủy", AutoSize = true };
     readonly Button _demoOpen = new() { Text = "Mở 0 tệp", AutoSize = true };
     readonly Button _demoCloseLease = new() { Text = "Xác nhận Sandbox đã đóng", AutoSize = true };
     readonly Button _demoChooseAgain = new() { Text = "Chọn tệp khác", AutoSize = true };
-    readonly CheckedListBox _demoFiles = new() { Dock = DockStyle.Fill, CheckOnClick = true };
-    readonly ListView _demoResults = MakeList("Tệp", "Kết quả", "Lý do");
+    readonly CheckedListBox _demoFiles = new() { Dock = DockStyle.Fill, CheckOnClick = true, AccessibleName = "Tệp có thể chọn" };
+    readonly FlowLayoutPanel _demoResults = new()
+    {
+        Dock = DockStyle.Fill, AutoScroll = true, FlowDirection = FlowDirection.TopDown, WrapContents = false
+    };
+    readonly AttachmentSessions _simulationSessions = new();
+    readonly Label _simulationDevice = new() { Dock = DockStyle.Top, AutoSize = true };
+    DeviceSnapshot? _simulationAttachment;
+    DemoStep _demoStep;
     DemoRepository? _demoStore;
     DemoRun? _demoRun;
     Guid? _demoLease;
@@ -49,62 +65,119 @@ public partial class MainForm
             Log("Không tải được dữ liệu demo. " + ex.Message);
         }
 
-        _demoHeading.Font = new Font(Font, FontStyle.Bold);
-        _demoStart.Controls.Add(new Label
+        _demoHeading.Font = new Font(Font.FontFamily, 18f, FontStyle.Bold);
+        _demoHeading.Margin = new Padding(0, 2, 0, 12);
+        _demoSource.Margin = new Padding(0, 10, 0, 0);
+        _demoStart.Controls.Add(_simulationDevice);
+        _demoStart.Controls.Add(DemoButtons(_demoUse, _demoAttach, _demoResume));
+        foreach (var id in DemoPngs)
         {
-            Text = "USB mẫu gồm hai PNG, một PDF hai trang, một DOCX, một XLSX, một PPTX và một tệp giả đuôi PNG.", Dock = DockStyle.Top, Height = 32
-        });
-        _demoStart.Controls.Add(DemoButtons(_demoUse, _demoResume));
-        foreach (var id in Enum.GetValues<DemoFixtureId>())
-            _demoFiles.Items.Add(DemoFixtures.Get(id).Name, true);
+            string name = DemoFixtures.Get(id).Name;
+            _demoFiles.Items.Add($"{name}   ({DemoFixtures.EmbeddedSize(id):N0} byte)", id != DemoFixtureId.GreenSquare);
+        }
         _demoChoose.Controls.Add(_demoFiles);
-        _demoChoose.Controls.Add(DemoButtons(new Label { Text = "USB mẫu", AutoSize = true }, _demoCheck, _demoCancelButton));
+        _demoChoose.Controls.Add(DemoButtons(_demoCheck, _demoCancelButton, _demoDetach));
 
-        _demoResults.Columns[0].Width = 170;
-        _demoResults.Columns[1].Width = 140;
-        _demoResults.Columns[2].Width = 485;
         _demoShow.Controls.Add(_demoResults);
         _demoShow.Controls.Add(new Label
         {
             Text = "Tệp sẽ mở trong cửa sổ riêng.", Dock = DockStyle.Bottom, Height = 24
         });
         _demoShow.Controls.Add(DemoButtons(_demoOpen, _demoChooseAgain, _demoCloseLease));
+        foreach (Button button in new[] { _demoUse, _demoAttach, _demoCheck, _demoOpen })
+        {
+            if (SystemInformation.HighContrast) continue;
+            button.BackColor = DemoTeal;
+            button.ForeColor = Color.White;
+            button.FlatStyle = FlatStyle.Flat;
+            button.Padding = new Padding(8, 3, 8, 3);
+        }
 
-        _demoUse.Click += (_, _) => ShowDemoStep(DemoStep.Files);
+        _demoUse.Click += (_, _) =>
+        {
+            if (_simulationAttachment is { } drive && _simulationSessions.AllowOnce(drive.SessionId))
+                ShowDemoStep(DemoStep.Files);
+        };
+        _demoAttach.Click += (_, _) => SetSimulatedAttachment(true);
+        _demoDetach.Click += (_, _) => SetSimulatedAttachment(false);
         _demoResume.Click += (_, _) => ShowDemoStep(DemoStep.Results);
         _demoFiles.ItemCheck += (_, _) => BeginInvoke((Action)UpdateDemoButtons);
         _demoCheck.Click += async (_, _) => await CheckDemoAsync();
-        _demoCancelButton.Click += (_, _) => _demoOperation?.Cancel();
-        _demoChooseAgain.Click += (_, _) => ShowDemoStep(DemoStep.Files);
+        _demoCancelButton.Click += (_, _) =>
+        {
+            if (_demoOperation is { } operation) operation.Cancel();
+            else ReturnToDemoDevice();
+        };
+        _demoChooseAgain.Click += (_, _) => ReturnToDemoDevice();
         _demoOpen.Click += async (_, _) => await OpenDemoResultsAsync();
         _demoCloseLease.Click += async (_, _) => await ConfirmDemoClosedAsync();
 
-        var body = new Panel { Dock = DockStyle.Fill };
+        var steps = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Dock = DockStyle.Top };
+        steps.Controls.AddRange(_demoSteps);
+        var header = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 3 };
+        header.Controls.Add(steps, 0, 0);
+        header.Controls.Add(_demoSource, 0, 1);
+        header.Controls.Add(_demoHeading, 0, 2);
+        var body = new Panel { Dock = DockStyle.Fill, TabIndex = 0 };
         body.Controls.AddRange([_demoStart, _demoChoose, _demoShow]);
-        var tab = new TabPage("Demo an toàn") { Padding = new Padding(12) };
-        tab.Controls.AddRange([body, _demoHeading, _demoStatus]);
-        ShowDemoStep(DemoStep.Device);
+        var tab = new TabPage("Nhập tệp an toàn") { Padding = new Padding(24, 16, 24, 12) };
+        tab.Controls.AddRange([body, header, _demoStatus]);
+        SetSimulatedAttachment(true);
         return tab;
+    }
+
+    void SetSimulatedAttachment(bool attached)
+    {
+        _simulationSessions.Invalidate(SimulatedVolume.VolumeRoot);
+        _simulationAttachment = _simulationSessions.Refresh(attached ? [SimulatedVolume] : []).SingleOrDefault();
+        _simulationDevice.Text = attached
+            ? "Bộ mẫu PNG · USB lạ\nỨng dụng chưa cho nhập. Chọn Chỉ dùng lần này để tiếp tục."
+            : "USB mô phỏng đã rút. Cắm lại để bắt đầu phiên mới.";
+        if (!attached) _demoOperation?.Cancel();
+        ShowDemoStep(DemoStep.Device);
+    }
+
+    void ReturnToDemoDevice()
+    {
+        if (_simulationAttachment is { } drive) _simulationSessions.ConsumeAllowance(drive.SessionId);
+        ShowDemoStep(DemoStep.Device);
     }
 
     static FlowLayoutPanel DemoButtons(params Control[] controls)
     {
-        var row = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true };
+        var row = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(0, 8, 0, 0) };
         row.Controls.AddRange(controls);
         return row;
     }
 
     void ShowDemoStep(DemoStep step)
     {
+        _demoStep = step;
         _demoStart.Visible = step == DemoStep.Device;
         _demoChoose.Visible = step == DemoStep.Files;
         _demoShow.Visible = step == DemoStep.Results;
         _demoHeading.Text = step switch
         {
             DemoStep.Device => "Chọn ổ USB",
-            DemoStep.Files => "Chọn tệp mẫu",
+            DemoStep.Files => "Chọn tệp cần kiểm tra",
             _ => "Tệp nào có thể mở?"
         };
+        _demoSource.Text = step == DemoStep.Results ? _demoRun?.Origin switch
+        {
+            { Simulated: true } => "USB mô phỏng",
+            { Simulated: false } => "USB Windows",
+            _ => "Lịch sử cũ"
+        } : "USB mô phỏng";
+        string[] steps = ["1 Chọn ổ USB", "2 Chọn tệp", "3 Kiểm tra và mở"];
+        for (int i = 0; i < steps.Length; i++)
+        {
+            bool active = i == (int)step;
+            var label = _demoSteps[i];
+            label.Padding = new Padding(8, 5, 8, 5);
+            label.Text = i < (int)step ? "✓ " + steps[i] : steps[i];
+            label.BackColor = active && !SystemInformation.HighContrast ? DemoTeal : SystemColors.Control;
+            label.ForeColor = active && !SystemInformation.HighContrast ? Color.White : SystemColors.ControlText;
+        }
         _demoStatus.Text = step switch
         {
             DemoStep.Device => _demoStartError,
@@ -114,18 +187,34 @@ public partial class MainForm
         };
         if (step == DemoStep.Results) RenderDemoResults();
         UpdateDemoButtons();
+        if (Visible)
+        {
+            if (step == DemoStep.Files) _demoFiles.Select();
+            else if (step == DemoStep.Results && _demoOpen.Enabled) _demoOpen.Select();
+            else if (step == DemoStep.Device) (_demoAttach.Visible ? _demoAttach : _demoUse).Select();
+        }
     }
 
     void RenderDemoResults()
     {
-        _demoResults.Items.Clear();
+        while (_demoResults.Controls.Count != 0) _demoResults.Controls[0].Dispose();
         if (_demoRun is null) return;
         foreach (var item in _demoRun.Results)
         {
-            _demoResults.Items.Add(new ListViewItem(new[]
+            var row = new FlowLayoutPanel
             {
-                item.Name, item.CanOpen ? "Có thể mở" : "Không thể mở", item.Reason
-            }));
+                AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false,
+                Padding = new Padding(4, 8, 4, 8), Margin = new Padding(0, 0, 0, 4)
+            };
+            int engineDetails = item.Reason.LastIndexOf(" [", StringComparison.Ordinal);
+            row.Controls.Add(new Label { Text = item.Name, AutoSize = true });
+            row.Controls.Add(new Label
+            {
+                Text = item.CanOpen ? "✓ Có thể mở" : "! Không thể mở", AutoSize = true,
+                ForeColor = SystemInformation.HighContrast ? SystemColors.ControlText : item.CanOpen ? DemoTeal : DemoWarning
+            });
+            row.Controls.Add(new Label { Text = engineDetails < 0 ? item.Reason : item.Reason[..engineDetails], AutoSize = true });
+            _demoResults.Controls.Add(row);
         }
     }
 
@@ -133,11 +222,14 @@ public partial class MainForm
     {
         int count = _demoRun?.Results.Count(item => item.CanOpen) ?? 0;
         bool ready = _demoStore is not null && _demoOperation is null && _demoSandboxCheck is null;
-        _demoUse.Enabled = ready;
+        _demoUse.Visible = _simulationAttachment is not null;
+        _demoUse.Enabled = ready && _simulationAttachment is not null;
+        _demoAttach.Visible = _simulationAttachment is null;
+        _demoAttach.Enabled = ready;
         _demoResume.Enabled = ready && _demoRun is not null;
         _demoFiles.Enabled = ready;
         _demoCheck.Enabled = ready && _demoFiles.CheckedIndices.Count > 0;
-        _demoCancelButton.Enabled = _demoOperation is not null && !_closingDemo;
+        _demoCancelButton.Enabled = !_closingDemo;
         _demoOpen.Text = $"Mở {count} tệp";
         _demoOpen.Enabled = ready && count > 0 && _demoLease is null;
         _demoCloseLease.Visible = _demoLease is not null;
@@ -148,8 +240,14 @@ public partial class MainForm
     async Task CheckDemoAsync()
     {
         if (_demoStore is null || _demoOperation is not null || _demoSandboxCheck is not null) return;
-        var selection = _demoFiles.CheckedIndices.Cast<int>().Select(index => (DemoFixtureId)index).ToArray();
+        var selection = _demoFiles.CheckedIndices.Cast<int>().Select(index => DemoPngs[index]).ToArray();
         if (selection.Length == 0) return;
+        if (_simulationAttachment is not { } drive ||
+            _simulationSessions.BeginImport(drive.SessionId, remembered: false) is not { } decision)
+        {
+            ReturnToDemoDevice();
+            return;
+        }
         using var stop = new CancellationTokenSource();
         _demoOperation = stop;
         _demoStatus.Text = "Đang kiểm tra tệp mẫu…";
@@ -159,23 +257,35 @@ public partial class MainForm
             var vt = _db.GetVirusTotalSettings();
             var import = new DemoImport(_demoStore, LabPngWorkerHost.RunAsync, VirusTotalLookup.FromSettings(vt.Mode, vt.ApiKey),
                 new FixtureScanEngine(), new DefenderScanEngine());
-            _demoRun = await Task.Run(() => import.RunAsync(selection, stop.Token));
+            var origin = new DemoOrigin(Simulated: true, drive.SessionId, decision);
+            var run = await Task.Run(() => import.RunAsync(selection, stop.Token, origin));
+            if (_demoStep != DemoStep.Files || stop.IsCancellationRequested) return;
+            _demoRun = run;
             ShowDemoStep(DemoStep.Results);
         }
         catch (OperationCanceledException)
         {
-            _demoStatus.Text = "Đã hủy lượt kiểm tra. Bạn có thể chọn tệp và thử lại.";
+            ReturnToDemoDevice();
+            _demoStatus.Text = _simulationAttachment is null
+                ? "Đã hủy lượt kiểm tra vì USB mô phỏng đã rút."
+                : "Đã hủy lượt kiểm tra. Chọn lại USB để thử lại.";
         }
         catch (Exception ex)
         {
-            _demoStatus.Text = "Không lưu được kết quả kiểm tra. Chọn Kiểm tra tệp để thử lại.";
+            ReturnToDemoDevice();
+            _demoStatus.Text = "Không lưu được kết quả kiểm tra. Chọn lại USB để thử lại.";
             Log("Lỗi kiểm tra demo. " + ex.Message);
         }
         finally
         {
             _demoOperation = null;
             if (_closingDemo) Close();
-            else UpdateDemoButtons();
+            else
+            {
+                UpdateDemoButtons();
+                if (_demoStep == DemoStep.Results && _demoOpen.Enabled) _demoOpen.Select();
+                if (_demoStep == DemoStep.Device) (_demoAttach.Visible ? _demoAttach : _demoUse).Select();
+            }
         }
     }
 

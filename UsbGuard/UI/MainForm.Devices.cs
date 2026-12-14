@@ -333,10 +333,7 @@ public partial class MainForm
     {
         var device = await RevalidateSelectedVolumeAsync(session);
         if (device is null) return null;
-        var decision = GetDeviceDecision(device);
-        if (decision.Action != ImportAction.Allow) return null;
-        if (decision.Reason == DecisionReason.AllowedOnce)
-            _sessions.ConsumeAllowance(device.SessionId);
+        if (_sessions.BeginImport(device.SessionId, _deviceTrust.IsRemembered(device)) is null) return null;
         UpdateApprovalLabels();
         return device;
     }

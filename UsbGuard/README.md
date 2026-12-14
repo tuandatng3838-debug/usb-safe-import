@@ -1,6 +1,6 @@
 # USB Guard
 
-Demo WinForms dùng SDK .NET 8.0.428 và bảy tệp mẫu đi kèm ứng dụng. Có thể chạy ba bước demo mà không cần cắm USB. Mục **Quản lý USB** hiển thị thiết bị Windows và quyết định của ứng dụng.
+Demo WinForms dùng SDK .NET 8.0.428. Có thể chạy luồng PNG ba bước với USB mô phỏng. Mục **Quản lý USB** hiển thị thiết bị Windows và quyết định của ứng dụng.
 
 ## Build và chạy
 
@@ -16,12 +16,12 @@ Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép ho�
 
 ## Thử demo
 
-Hai PNG, một PDF, một DOCX, một XLSX và một PPTX mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker xử lý. Ứng dụng yêu cầu Defender xác nhận đúng bản sao quét. Khi Defender thiếu quyền, hết thời gian hoặc không trả xác nhận đọc được, tệp sẽ có trạng thái **Không thể mở** và lý do được lưu trong **Lịch sử demo**. Phản hồi quét bằng tiếng Anh đã được kiểm chứng trên Windows 11 Enterprise.
+PNG mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker xử lý. Ứng dụng yêu cầu Defender xác nhận đúng bản sao quét. Khi Defender thiếu quyền, hết thời gian hoặc không trả xác nhận đọc được, tệp sẽ có trạng thái **Không thể mở** và lý do được lưu trong **Lịch sử demo**. Phản hồi quét bằng tiếng Anh đã được kiểm chứng trên Windows 11 Enterprise.
 
-1. Trong **Demo an toàn**, chọn **Dùng USB mẫu**.
-2. Giữ bảy tệp được chọn và bấm **Kiểm tra tệp**.
-3. Kiểm tra hai PNG, `raster-sample.pdf` cùng `plain-sample.docx`, `values-sample.xlsx` và `text-slide.pptx` có nhãn **Có thể mở**. Tệp `text-fake.png` có nhãn **Không thể mở** vì sai chữ ký PNG. Bấm **Mở 6 tệp** để gửi yêu cầu mở nhóm trong Windows Sandbox. Các tab tài liệu có nút gọi trình xem tương ứng của guest.
-4. Xem kết quả và SHA-256 trong **Lịch sử demo**. Khi xem xong, đóng toàn bộ cửa sổ Windows Sandbox rồi chọn **Xác nhận Sandbox đã đóng** trong ứng dụng.
+1. Trong **Nhập tệp an toàn**, chọn **Chỉ dùng lần này** ở mục **USB mô phỏng**.
+2. Giữ `gold-circle.png` và `text-fake.png` được chọn rồi bấm **Kiểm tra tệp**. Có thể chọn thêm `green-square.png`. Để diễn tập rút ổ, chọn **Mô phỏng rút USB** rồi cắm lại để bắt đầu phiên mới.
+3. Kiểm tra `gold-circle.png` có nhãn **Có thể mở** và `text-fake.png` có nhãn **Không thể mở** vì sai chữ ký PNG. Bấm **Mở 1 tệp** để gửi yêu cầu mở ảnh dựng lại trong Windows Sandbox.
+4. Xem nguồn **USB mô phỏng**, phiên gắn, quyết định, kết quả và SHA-256 trong **Lịch sử demo**. Khi xem xong, đóng toàn bộ cửa sổ Windows Sandbox rồi chọn **Xác nhận Sandbox đã đóng** trong ứng dụng.
 
 Khi Windows Sandbox không khởi chạy được, kết quả kiểm tra vẫn được lưu để thử mở lại. Lịch sử ghi **Đã yêu cầu mở** khi Windows nhận yêu cầu khởi chạy. Kiểm tra bằng mắt để xác nhận hai ảnh thực sự hiện trong cửa sổ Sandbox.
 

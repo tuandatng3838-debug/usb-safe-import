@@ -48,6 +48,16 @@ public sealed class AttachmentSessions
 
     public bool ConsumeAllowance(Guid session) => allowedOnce.Remove(session);
 
+    public DecisionReason? BeginImport(Guid session, bool remembered)
+    {
+        var device = current.Values.FirstOrDefault(volume => volume.SessionId == session);
+        if (device is null) return null;
+        var decision = DevicePolicy.Evaluate(device, new(remembered, HasAllowance(session) ? session : null));
+        if (decision.Action != ImportAction.Allow) return null;
+        if (decision.Reason == DecisionReason.AllowedOnce) ConsumeAllowance(session);
+        return decision.Reason;
+    }
+
     public static bool Matches(DeviceSnapshot previous, DeviceSnapshot observed) =>
         string.Equals(previous.VolumeRoot, observed.VolumeRoot, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(previous.VolumeId, observed.VolumeId, StringComparison.OrdinalIgnoreCase) &&

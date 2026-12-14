@@ -22,12 +22,21 @@ public static class DemoFixtures
     public static async Task<byte[]> ReadAsync(DemoFixture fixture, CancellationToken cancel)
     {
         fixture = Get(fixture.Id);
-        using var input = typeof(DemoFixtures).Assembly.GetManifestResourceStream("UsbGuard.DemoFixtures." + fixture.Name)
-            ?? throw new InvalidDataException("Thiếu tệp mẫu đi kèm.");
+        using var input = OpenEmbedded(fixture);
         byte[] snapshot = await LabPngSnapshot.ReadAsync(input, static () => true, cancel).ConfigureAwait(false);
         if (!fixture.IsKnownInput(snapshot)) throw new InvalidDataException("Mã SHA-256 của tệp mẫu không khớp.");
         return snapshot;
     }
+
+    public static long EmbeddedSize(DemoFixtureId id)
+    {
+        using var input = OpenEmbedded(Get(id));
+        return input.Length;
+    }
+
+    static Stream OpenEmbedded(DemoFixture fixture) =>
+        typeof(DemoFixtures).Assembly.GetManifestResourceStream("UsbGuard.DemoFixtures." + fixture.Name)
+            ?? throw new InvalidDataException("Thiếu tệp mẫu đi kèm.");
 
     public static byte[] EncodeVerified(DemoFixture fixture, byte[] pixels)
     {
