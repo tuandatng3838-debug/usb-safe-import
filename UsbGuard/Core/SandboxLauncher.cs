@@ -52,7 +52,49 @@ public static class SandboxLauncher
                 foreach ($path in @({{list}})) {
                     $page = New-Object System.Windows.Forms.TabPage
                     $page.Text = [System.IO.Path]::GetFileName($path)
-                    if ([System.IO.Path]::GetExtension($path) -in @('.pdf', '.docx', '.xlsx', '.pptx')) {
+                    $extension = [System.IO.Path]::GetExtension($path)
+                    if ($extension -eq '.docx') {
+                        $preview = New-Object System.Windows.Forms.TextBox
+                        $preview.Dock = 'Fill'
+                        $preview.Multiline = $true
+                        $preview.ReadOnly = $true
+                        $preview.ScrollBars = 'Vertical'
+                        $preview.AccessibleName = 'Rebuilt DOCX text'
+                        try {
+                            Add-Type -AssemblyName System.IO.Compression.FileSystem
+                            if ([System.IO.FileInfo]::new($path).Length -gt {{DemoOfficePackage.MaxBytes}}) { throw 'DOCX too large' }
+                            $zip = [System.IO.Compression.ZipFile]::OpenRead($path)
+                            try {
+                                $part = $zip.GetEntry('{{DemoDocxText.DocumentPath}}')
+                                if ($null -eq $part -or $part.Length -gt {{DemoOfficePackage.MaxBytes}}) { throw 'Invalid document part' }
+                                $settings = New-Object System.Xml.XmlReaderSettings
+                                $settings.DtdProcessing = 'Prohibit'
+                                $settings.XmlResolver = $null
+                                $settings.MaxCharactersInDocument = {{DemoOfficePackage.MaxBytes}}
+                                $settings.CloseInput = $true
+                                $reader = [System.Xml.XmlReader]::Create($part.Open(), $settings)
+                                try {
+                                    $document = New-Object System.Xml.XmlDocument
+                                    $document.XmlResolver = $null
+                                    $document.Load($reader)
+                                } finally { $reader.Dispose() }
+                            } finally { $zip.Dispose() }
+                            $ns = New-Object System.Xml.XmlNamespaceManager($document.NameTable)
+                            $ns.AddNamespace('w', '{{DemoDocxText.Word}}')
+                            $paragraphs = @($document.SelectNodes('/w:document/w:body/w:p/w:r/w:t', $ns) |
+                                ForEach-Object { $_.InnerText })
+                            $bytes = [Text.Encoding]::UTF8.GetBytes(($paragraphs -join "`n"))
+                            $sha = [Security.Cryptography.SHA256]::Create()
+                            try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') }
+                            finally { $sha.Dispose() }
+                            if ($hash -ne '{{DemoFixtureManifest.DocxTextHash}}') { throw 'Unexpected DOCX text' }
+                            $preview.Lines = $paragraphs
+                        } catch { $preview.Text = 'Could not display this DOCX.' }
+                        $page.Controls.Add($preview)
+                        $tabs.TabPages.Add($page)
+                        continue
+                    }
+                    if ($extension -in @('.pdf', '.xlsx', '.pptx')) {
                         $open = New-Object System.Windows.Forms.Button
                         $open.Text = 'Open in the Sandbox viewer'
                         $open.AutoSize = $true

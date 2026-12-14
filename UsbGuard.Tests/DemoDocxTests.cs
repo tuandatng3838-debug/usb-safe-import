@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using System.Xml.Linq;
 using UsbGuard.Core;
 using UsbGuard.Worker;
 using Xunit;
@@ -27,6 +28,21 @@ public sealed class DemoDocxTests : IDisposable
         Assert.Equal(Content, Encoding.UTF8.GetString(LabDocxReader.Extract(output)));
         Assert.Equal(item.OutputHash, DemoFixtureManifest.Hash(output));
         Assert.True(repo.VerifyAudit().Valid);
+    }
+
+    [Fact]
+    public void DocxPreviewUsesTheGuestTextViewerAndKeepsTheShareReadOnly()
+    {
+        var config = XDocument.Parse(SandboxLauncher.BuildConfiguration(root, [DemoFixtureId.PlainDocx]));
+        string command = Assert.Single(config.Descendants("Command")).Value;
+        string script = Encoding.Unicode.GetString(Convert.FromBase64String(command.Split(' ')[^1]));
+        Assert.Contains("plain-sample.docx", script);
+        Assert.Contains("word/document.xml", script);
+        Assert.Contains(DemoFixtureManifest.DocxTextHash, script);
+        Assert.Contains("$preview.ReadOnly = $true", script);
+        Assert.DoesNotContain("@('.pdf', '.docx'", script);
+        Assert.Equal("Disable", (string?)config.Root!.Element("Networking"));
+        Assert.Equal("true", (string?)Assert.Single(config.Descendants("MappedFolder")).Element("ReadOnly"));
     }
 
     [Fact]
