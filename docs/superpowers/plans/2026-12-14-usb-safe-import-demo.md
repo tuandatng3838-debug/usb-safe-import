@@ -65,4 +65,3 @@ Giữ bố cục từ mẫu đã duyệt, dùng Segoe UI, căn trái danh sách,
 | **Công việc nền Windows** | Dùng PowerShell và CLI trước. Khi cần thiết lập Windows SDK, manifest hoặc đóng gói MSIX, kiểm `winapp --version` và trợ giúp lệnh rồi dùng WinAppCli theo hướng dẫn workspace. Kiểm thử chính sách thực chỉ chạy trong lab được duyệt. |
 
 Mẫu comment bàn giao cho mỗi issue: **mục đã làm → nhánh và SHA → lệnh kiểm thử, môi trường và kết quả → bằng chứng theo tiêu chí → ca còn chờ và lý do**. Dùng các trạng thái trong ma trận, chạy lại trên đúng SHA trước khi ghi một mức xác minh mới.
-
