@@ -217,14 +217,16 @@ public partial class MainForm
         bool ready = _demoStore is not null && _demoOperation is null && _demoSandboxCheck is null;
         var windows = SelectedWindowsDemoDevice;
         bool simulation = windows is null;
-        bool readable = windows is not null && _sessions.IsReadable(windows.Device.SessionId);
+        bool readable = windows is not null && _deviceSource.CanObserveVolumeChanges && _sessions.IsReadable(windows.Device.SessionId);
         var decision = windows is null ? null : GetDeviceDecision(windows.Device);
         if (_demoStep == DemoStep.Device)
             _demoSource.Text = simulation ? "USB mô phỏng" : "USB Windows";
         _simulationDevice.Text = simulation
             ? _simulationAttachment is null ? "USB mô phỏng đã rút. Cắm lại để bắt đầu phiên mới."
                 : "Bộ mẫu PNG · USB lạ\nỨng dụng chưa cho nhập. Chọn Chỉ dùng lần này để tiếp tục."
-            : $"{WindowsStatusText(windows!)}\n{AppDecisionText(decision!)}";
+            : !_deviceSource.CanObserveVolumeChanges
+                ? $"{WindowsStatusText(windows!)}\nKhông theo dõi được cắm/rút USB. Khởi động lại ứng dụng để thử lại."
+                : $"{WindowsStatusText(windows!)}\n{AppDecisionText(decision!)}";
         _demoDrives.Enabled = ready;
         _demoUse.Text = decision?.Action == ImportAction.Allow ? "Chọn tệp" : "Chỉ dùng lần này";
         _demoUse.Visible = !simulation || _simulationAttachment is not null;
@@ -266,7 +268,8 @@ public partial class MainForm
                 var revision = VolumeRevision(root);
                 if (await RevalidateVolumeAsync(windows) is null ||
                     revision != VolumeRevision(root) ||
-                    _sessions.BeginImport(windows.SessionId, _deviceTrust.IsRemembered(windows)) is not { } decision)
+                    _sessions.BeginImport(windows.SessionId, _deviceTrust.IsRemembered(windows),
+                        _deviceSource.CanObserveVolumeChanges) is not { } decision)
                     throw new OperationCanceledException();
 
                 UpdateApprovalLabels();

@@ -6,6 +6,7 @@ public interface IUsbDeviceSource : IDisposable
     // Both events may be raised on a background thread.
     event Action<string?>? VolumeChanged;
     event Action? DevicesChanged;
+    bool CanObserveVolumeChanges { get; }
 
     // Subscribe before starting. Startup and query exceptions propagate to the caller.
     void Start();

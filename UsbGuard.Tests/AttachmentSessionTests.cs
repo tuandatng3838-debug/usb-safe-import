@@ -87,4 +87,17 @@ public class AttachmentSessionTests
         Assert.Null(sessions.BeginImport(second.SessionId, remembered: false));
         Assert.Null(sessions.BeginImport(replacement.SessionId, remembered: false));
     }
+
+    [Fact]
+    public void AnUnobservedReattachmentCannotUseAnExistingGrant()
+    {
+        var sessions = new AttachmentSessions();
+        var starting = Assert.Single(sessions.Refresh([volume]));
+        Assert.True(sessions.AllowOnce(starting.SessionId));
+
+        // Inventory alone cannot distinguish a same-device reattachment between queries.
+        Assert.Equal(starting.SessionId, Assert.Single(sessions.Refresh([volume])).SessionId);
+        Assert.Null(sessions.BeginImport(starting.SessionId, remembered: true, monitoringAvailable: false));
+        Assert.False(sessions.HasAllowance(starting.SessionId));
+    }
 }

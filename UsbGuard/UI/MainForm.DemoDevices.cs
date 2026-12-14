@@ -135,11 +135,12 @@ public partial class MainForm
 
     bool IsWindowsAttachmentCurrent(DeviceSnapshot device, (long Unknown, long Root) revision)
     {
-        if (device is not { VolumeRoot: string root, VolumeId: string volumeId } ||
+        if (!_deviceSource.CanObserveVolumeChanges ||
+            device is not { VolumeRoot: string root, VolumeId: string volumeId } ||
             Volatile.Read(ref _demoWindowsAttachment)?.SessionId != device.SessionId ||
             revision != VolumeRevision(root))
             return false;
         return string.Equals(volumeId, UsbMonitor.GetVolumeId(root), StringComparison.OrdinalIgnoreCase) &&
-            revision == VolumeRevision(root);
+            _deviceSource.CanObserveVolumeChanges && revision == VolumeRevision(root);
     }
 }

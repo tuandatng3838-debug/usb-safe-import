@@ -259,7 +259,7 @@ public partial class MainForm
     void UpdateDeviceControls()
     {
         var row = SelectedRow;
-        bool canApprove = !_approvalInProgress && row?.Device.VolumeReadable == true;
+        bool canApprove = !_approvalInProgress && _deviceSource.CanObserveVolumeChanges && row?.Device.VolumeReadable == true;
         var decision = row is null ? null : GetDeviceDecision(row.Device);
         _allowOnce.Enabled = canApprove && decision?.Reason == DecisionReason.UnknownDevice;
         _remember.Enabled = canApprove && row?.Device.IdentityKey is not null &&
@@ -274,6 +274,7 @@ public partial class MainForm
             null => "Chọn một thiết bị USB.",
             { Device.VolumeReadable: false } =>
                 "Chính sách Windows chưa được xác minh. Gửi mã PnP cho quản trị viên kiểm tra rồi chọn Dò lại.",
+            _ when !_deviceSource.CanObserveVolumeChanges => "Không theo dõi được cắm/rút USB. Khởi động lại ứng dụng để thử lại.",
             { Device.IdentityKey: null } => "USB thiếu định danh ổn định. Có thể cho nhập một lần.",
             _ => WindowsStatusText(row)
         };
@@ -336,14 +337,15 @@ public partial class MainForm
     async Task<DeviceSnapshot?> RevalidateVolumeAsync(DeviceSnapshot device)
     {
         ApplyVolumeChanges();
-        if (device is not { VolumeRoot: string root, VolumeReadable: true } || !_sessions.IsReadable(device.SessionId))
+        if (!_deviceSource.CanObserveVolumeChanges ||
+            device is not { VolumeRoot: string root, VolumeReadable: true } || !_sessions.IsReadable(device.SessionId))
             return null;
 
         var revision = VolumeRevision(root);
         UsbDriveInfo? observed = await Task.Run(() => _deviceSource.GetDriveInfo(root));
         if (_deviceMonitoringClosed) return null;
         ApplyVolumeChanges();
-        if (!_sessions.IsReadable(device.SessionId) || revision != VolumeRevision(root))
+        if (!_deviceSource.CanObserveVolumeChanges || !_sessions.IsReadable(device.SessionId) || revision != VolumeRevision(root))
             return null;
         if (observed is not null && AttachmentSessions.Matches(device, observed.Device)) return device;
 
@@ -358,7 +360,8 @@ public partial class MainForm
     {
         var device = await RevalidateSelectedVolumeAsync(session);
         if (device is null) return null;
-        if (_sessions.BeginImport(device.SessionId, _deviceTrust.IsRemembered(device)) is null) return null;
+        if (_sessions.BeginImport(device.SessionId, _deviceTrust.IsRemembered(device), _deviceSource.CanObserveVolumeChanges) is null)
+            return null;
         UpdateApprovalLabels();
         return device;
     }

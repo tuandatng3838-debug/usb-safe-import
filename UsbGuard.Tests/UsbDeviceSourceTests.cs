@@ -42,6 +42,7 @@ public class UsbDeviceSourceTests
         };
 
         Assert.Same(startupError, Assert.Throws<InvalidOperationException>(source.Start));
+        Assert.False(source.CanObserveVolumeChanges);
         Assert.Same(inventoryError,
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Task.Run(source.Enumerate)));
         Assert.Same(lookupError,
@@ -64,6 +65,7 @@ public class UsbDeviceSourceTests
             source.DevicesChanged += OnDevicesChanged;
             source.Start();
             Assert.True(fake.Started);
+            Assert.True(source.CanObserveVolumeChanges);
 
             fake.RaiseVolumeChanged(Root);
             fake.RaiseVolumeChanged(null);
@@ -78,6 +80,7 @@ public class UsbDeviceSourceTests
         Assert.Collection(roots, root => Assert.Equal(Root, root), root => Assert.Null(root));
         Assert.Equal(1, deviceChanges);
         Assert.True(fake.Disposed);
+        Assert.False(source.CanObserveVolumeChanges);
     }
 
     sealed class FakeUsbDeviceSource : IUsbDeviceSource
@@ -90,6 +93,7 @@ public class UsbDeviceSourceTests
         public Func<string, UsbDriveInfo?> Lookup { get; init; } = _ => null;
         public bool Started { get; private set; }
         public bool Disposed { get; private set; }
+        public bool CanObserveVolumeChanges => Started && !Disposed;
 
         public void Start()
         {

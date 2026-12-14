@@ -51,8 +51,13 @@ public sealed class AttachmentSessions
 
     public bool ConsumeAllowance(Guid session) => allowedOnce.Remove(session);
 
-    public DecisionReason? BeginImport(Guid session, bool remembered)
+    public DecisionReason? BeginImport(Guid session, bool remembered, bool monitoringAvailable = true)
     {
+        if (!monitoringAvailable)
+        {
+            Invalidate(null);
+            return null;
+        }
         var device = current.Values.FirstOrDefault(volume => volume.SessionId == session);
         if (device is null) return null;
         var decision = DevicePolicy.Evaluate(device, new(remembered, HasAllowance(session) ? session : null));

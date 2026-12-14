@@ -9,21 +9,40 @@ public sealed class UsbMonitor : IUsbDeviceSource
 {
     ManagementEventWatcher? volumeWatcher;
     ManagementEventWatcher? deviceWatcher;
+    int monitoring;
 
     public event Action<string?>? VolumeChanged;
     public event Action? DevicesChanged;
+    public bool CanObserveVolumeChanges => Volatile.Read(ref monitoring) == 2;
 
     public void Start()
     {
-        volumeWatcher = new ManagementEventWatcher(new WqlEventQuery(
-            "SELECT * FROM Win32_VolumeChangeEvent WHERE EventType = 2 OR EventType = 3"));
-        volumeWatcher.EventArrived += (_, e) => VolumeChanged?.Invoke(e.NewEvent["DriveName"] as string);
-        volumeWatcher.Start();
+        Volatile.Write(ref monitoring, 1);
+        try
+        {
+            volumeWatcher = new ManagementEventWatcher(new WqlEventQuery(
+                "SELECT * FROM Win32_VolumeChangeEvent WHERE EventType = 2 OR EventType = 3"));
+            volumeWatcher.EventArrived += (_, e) => VolumeChanged?.Invoke(e.NewEvent["DriveName"] as string);
+            volumeWatcher.Stopped += MonitoringStopped;
+            volumeWatcher.Start();
 
-        deviceWatcher = new ManagementEventWatcher(new WqlEventQuery(
-            "SELECT * FROM Win32_DeviceChangeEvent WHERE EventType = 1 OR EventType = 2 OR EventType = 3"));
-        deviceWatcher.EventArrived += (_, _) => DevicesChanged?.Invoke();
-        deviceWatcher.Start();
+            deviceWatcher = new ManagementEventWatcher(new WqlEventQuery(
+                "SELECT * FROM Win32_DeviceChangeEvent WHERE EventType = 1 OR EventType = 2 OR EventType = 3"));
+            deviceWatcher.EventArrived += (_, _) => DevicesChanged?.Invoke();
+            deviceWatcher.Stopped += MonitoringStopped;
+            deviceWatcher.Start();
+            Interlocked.CompareExchange(ref monitoring, 2, 1);
+        }
+        catch
+        {
+            Volatile.Write(ref monitoring, 0);
+            throw;
+        }
+    }
+
+    void MonitoringStopped(object sender, StoppedEventArgs args)
+    {
+        if (Interlocked.Exchange(ref monitoring, 0) != 0) VolumeChanged?.Invoke(null);
     }
 
     public UsbDeviceInventory Enumerate()
@@ -142,6 +161,9 @@ public sealed class UsbMonitor : IUsbDeviceSource
 
     public void Dispose()
     {
+        Volatile.Write(ref monitoring, 0);
+        if (volumeWatcher is not null) volumeWatcher.Stopped -= MonitoringStopped;
+        if (deviceWatcher is not null) deviceWatcher.Stopped -= MonitoringStopped;
         try { volumeWatcher?.Dispose(); }
         finally { deviceWatcher?.Dispose(); }
     }
