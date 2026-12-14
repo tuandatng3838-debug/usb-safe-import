@@ -15,6 +15,7 @@ public interface IUsbDeviceSource : IDisposable
     UsbDriveInfo? GetDriveInfo(string root);
 }
 
-public record UsbDriveInfo(string Model, string Label, DeviceSnapshot Device, IReadOnlyList<string> PnpAncestors);
+public record UsbDriveInfo(string Model, string Label, DeviceSnapshot Device, IReadOnlyList<string> PnpAncestors,
+    long? Capacity = null);
 public sealed record StoragePnpNode(string PnpInstanceId, string Name, uint? ConfigurationError);
 public sealed record UsbDeviceInventory(IReadOnlyList<UsbDriveInfo> Drives, IReadOnlyList<StoragePnpNode> NodesWithoutVolume);

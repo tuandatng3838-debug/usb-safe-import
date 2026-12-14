@@ -93,23 +93,29 @@ public sealed class UsbMonitor : IUsbDeviceSource
                 bool readable = pnpInstance.Length > 0 && volumeId is not null && CanOpenRoot(root) &&
                     string.Equals(volumeId, GetVolumeId(root), StringComparison.OrdinalIgnoreCase);
                 string label = "";
+                long? capacity = null;
                 if (readable)
                 {
-                    try { label = new DriveInfo(root).VolumeLabel; }
+                    try
+                    {
+                        var drive = new DriveInfo(root);
+                        label = drive.VolumeLabel;
+                        capacity = drive.TotalSize;
+                    }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                 }
 
                 return new UsbDriveInfo((disk["Model"] as string)?.Trim() ?? "USB", label,
                     new DeviceSnapshot(Guid.Empty, pnpInstance, identity.Vendor, identity.Product, identity.Serial,
-                        root, readable, volumeId), identity.Ancestors ?? [pnpInstance]);
+                        root, readable, volumeId), identity.Ancestors ?? [pnpInstance], capacity);
             }
         }
 
         return null;
     }
 
-    static string? GetVolumeId(string root)
+    internal static string? GetVolumeId(string root)
     {
         var name = new StringBuilder(64);
         return GetVolumeNameForVolumeMountPointW(root, name, (uint)name.Capacity) ? name.ToString() : null;

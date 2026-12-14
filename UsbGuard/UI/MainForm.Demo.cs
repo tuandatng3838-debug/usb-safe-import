@@ -68,13 +68,9 @@ public partial class MainForm
         _demoHeading.Font = new Font(Font.FontFamily, 18f, FontStyle.Bold);
         _demoHeading.Margin = new Padding(0, 2, 0, 12);
         _demoSource.Margin = new Padding(0, 10, 0, 0);
-        _demoStart.Controls.Add(_simulationDevice);
-        _demoStart.Controls.Add(DemoButtons(_demoUse, _demoAttach, _demoResume));
-        foreach (var id in DemoPngs)
-        {
-            string name = DemoFixtures.Get(id).Name;
-            _demoFiles.Items.Add($"{name}   ({DemoFixtures.EmbeddedSize(id):N0} byte)", id != DemoFixtureId.GreenSquare);
-        }
+        _demoDrives.Items.Add(SimulatedDeviceOption);
+        _demoDrives.SelectedIndex = 0;
+        _demoStart.Controls.AddRange([_simulationDevice, _demoDrives, DemoButtons(_demoUse, _demoAttach, _demoRemember, _demoResume)]);
         _demoChoose.Controls.Add(_demoFiles);
         _demoChoose.Controls.Add(DemoButtons(_demoCheck, _demoCancelButton, _demoDetach));
 
@@ -93,11 +89,12 @@ public partial class MainForm
             button.Padding = new Padding(8, 3, 8, 3);
         }
 
-        _demoUse.Click += (_, _) =>
+        _demoDrives.SelectedIndexChanged += (_, _) =>
         {
-            if (_simulationAttachment is { } drive && _simulationSessions.AllowOnce(drive.SessionId))
-                ShowDemoStep(DemoStep.Files);
+            if (!_refreshingDemoDevices) UpdateDemoButtons();
         };
+        _demoUse.Click += async (_, _) => await BeginDemoSelectionAsync(remember: false);
+        _demoRemember.Click += async (_, _) => await BeginDemoSelectionAsync(remember: true);
         _demoAttach.Click += (_, _) => SetSimulatedAttachment(true);
         _demoDetach.Click += (_, _) => SetSimulatedAttachment(false);
         _demoResume.Click += (_, _) => ShowDemoStep(DemoStep.Results);
@@ -130,9 +127,6 @@ public partial class MainForm
     {
         _simulationSessions.Invalidate(SimulatedVolume.VolumeRoot);
         _simulationAttachment = _simulationSessions.Refresh(attached ? [SimulatedVolume] : []).SingleOrDefault();
-        _simulationDevice.Text = attached
-            ? "Bộ mẫu PNG · USB lạ\nỨng dụng chưa cho nhập. Chọn Chỉ dùng lần này để tiếp tục."
-            : "USB mô phỏng đã rút. Cắm lại để bắt đầu phiên mới.";
         if (!attached) _demoOperation?.Cancel();
         ShowDemoStep(DemoStep.Device);
     }
@@ -140,6 +134,9 @@ public partial class MainForm
     void ReturnToDemoDevice()
     {
         if (_simulationAttachment is { } drive) _simulationSessions.ConsumeAllowance(drive.SessionId);
+        if (_demoWindowsAttachment is { } windows) _sessions.ConsumeAllowance(windows.SessionId);
+        _demoWindowsAttachment = null;
+        _demoWindowsName = null;
         ShowDemoStep(DemoStep.Device);
     }
 
@@ -162,12 +159,8 @@ public partial class MainForm
             DemoStep.Files => "Chọn tệp cần kiểm tra",
             _ => "Tệp nào có thể mở?"
         };
-        _demoSource.Text = step == DemoStep.Results ? _demoRun?.Origin switch
-        {
-            { Simulated: true } => "USB mô phỏng",
-            { Simulated: false } => "USB Windows",
-            _ => "Lịch sử cũ"
-        } : "USB mô phỏng";
+        _demoSource.Text = step == DemoStep.Results ? _demoRun?.Origin?.Label ?? "Lịch sử cũ"
+            : step == DemoStep.Files && _demoWindowsName is { } name ? $"Ổ USB đang dùng: {name}" : "USB mô phỏng";
         string[] steps = ["1 Chọn ổ USB", "2 Chọn tệp", "3 Kiểm tra và mở"];
         for (int i = 0; i < steps.Length; i++)
         {
@@ -191,7 +184,7 @@ public partial class MainForm
         {
             if (step == DemoStep.Files) _demoFiles.Select();
             else if (step == DemoStep.Results && _demoOpen.Enabled) _demoOpen.Select();
-            else if (step == DemoStep.Device) (_demoAttach.Visible ? _demoAttach : _demoUse).Select();
+            else if (step == DemoStep.Device) _demoDrives.Select();
         }
     }
 
@@ -222,10 +215,25 @@ public partial class MainForm
     {
         int count = _demoRun?.Results.Count(item => item.CanOpen) ?? 0;
         bool ready = _demoStore is not null && _demoOperation is null && _demoSandboxCheck is null;
-        _demoUse.Visible = _simulationAttachment is not null;
-        _demoUse.Enabled = ready && _simulationAttachment is not null;
-        _demoAttach.Visible = _simulationAttachment is null;
+        var windows = SelectedWindowsDemoDevice;
+        bool simulation = windows is null;
+        bool readable = windows is not null && _sessions.IsReadable(windows.Device.SessionId);
+        var decision = windows is null ? null : GetDeviceDecision(windows.Device);
+        if (_demoStep == DemoStep.Device)
+            _demoSource.Text = simulation ? "USB mô phỏng" : "USB Windows";
+        _simulationDevice.Text = simulation
+            ? _simulationAttachment is null ? "USB mô phỏng đã rút. Cắm lại để bắt đầu phiên mới."
+                : "Bộ mẫu PNG · USB lạ\nỨng dụng chưa cho nhập. Chọn Chỉ dùng lần này để tiếp tục."
+            : $"{WindowsStatusText(windows!)}\n{AppDecisionText(decision!)}";
+        _demoDrives.Enabled = ready;
+        _demoUse.Text = decision?.Action == ImportAction.Allow ? "Chọn tệp" : "Chỉ dùng lần này";
+        _demoUse.Visible = !simulation || _simulationAttachment is not null;
+        _demoUse.Enabled = ready && (simulation ? _simulationAttachment is not null : readable);
+        _demoAttach.Visible = simulation && _simulationAttachment is null;
         _demoAttach.Enabled = ready;
+        _demoRemember.Visible = readable && windows?.Device.IdentityKey is not null && decision?.Reason != DecisionReason.Remembered;
+        _demoRemember.Enabled = ready;
+        _demoDetach.Visible = _demoWindowsAttachment is null;
         _demoResume.Enabled = ready && _demoRun is not null;
         _demoFiles.Enabled = ready;
         _demoCheck.Enabled = ready && _demoFiles.CheckedIndices.Count > 0;
@@ -239,34 +247,59 @@ public partial class MainForm
 
     async Task CheckDemoAsync()
     {
-        if (_demoStore is null || _demoOperation is not null || _demoSandboxCheck is not null) return;
-        var selection = _demoFiles.CheckedIndices.Cast<int>().Select(index => DemoPngs[index]).ToArray();
+        if (_demoStore is null || _demoStep != DemoStep.Files || _demoOperation is not null || _demoSandboxCheck is not null) return;
+        var selection = _demoFiles.CheckedIndices.Cast<int>().Select(index => _demoFileNames[index]).ToArray();
         if (selection.Length == 0) return;
-        if (_simulationAttachment is not { } drive ||
-            _simulationSessions.BeginImport(drive.SessionId, remembered: false) is not { } decision)
-        {
-            ReturnToDemoDevice();
-            return;
-        }
+        var windows = _demoWindowsAttachment;
         using var stop = new CancellationTokenSource();
         _demoOperation = stop;
-        _demoStatus.Text = "Đang kiểm tra tệp mẫu…";
+        _demoStatus.Text = "Đang kiểm tra tệp…";
         UpdateDemoButtons();
         try
         {
             var vt = _db.GetVirusTotalSettings();
             var import = new DemoImport(_demoStore, LabPngWorkerHost.RunAsync, VirusTotalLookup.FromSettings(vt.Mode, vt.ApiKey),
                 new FixtureScanEngine(), new DefenderScanEngine());
-            var origin = new DemoOrigin(Simulated: true, drive.SessionId, decision);
-            var run = await Task.Run(() => import.RunAsync(selection, stop.Token, origin));
+            DemoRun run;
+            if (windows is { VolumeRoot: string root, VolumeId: string volumeId })
+            {
+                var revision = VolumeRevision(root);
+                if (await RevalidateVolumeAsync(windows) is null ||
+                    revision != VolumeRevision(root) ||
+                    _sessions.BeginImport(windows.SessionId, _deviceTrust.IsRemembered(windows)) is not { } decision)
+                    throw new OperationCanceledException();
+
+                UpdateApprovalLabels();
+                bool SameAttachment() => IsWindowsAttachmentCurrent(windows, revision);
+                var origin = new DemoOrigin(Simulated: false, windows.SessionId, decision);
+                run = await Task.Run(() => import.RunUsbPngAsync(selection,
+                    (name, token) => UsbRootFiles.ReadAsync(volumeId, name, SameAttachment, token),
+                    SameAttachment, origin, stop.Token));
+            }
+            else
+            {
+                if (_simulationAttachment is not { } drive ||
+                    _simulationSessions.BeginImport(drive.SessionId, remembered: false) is not { } decision)
+                    throw new OperationCanceledException();
+
+                var origin = new DemoOrigin(Simulated: true, drive.SessionId, decision);
+                var fixtures = DemoPngs.Select(DemoFixtures.Get).ToDictionary(fixture => fixture.Name, StringComparer.Ordinal);
+                run = await Task.Run(() => import.RunUsbPngAsync(selection,
+                    (name, token) => DemoFixtures.ReadAsync(fixtures[name], token),
+                    () => Volatile.Read(ref _simulationAttachment)?.SessionId == drive.SessionId, origin, stop.Token));
+            }
             if (_demoStep != DemoStep.Files || stop.IsCancellationRequested) return;
             _demoRun = run;
+            _demoWindowsAttachment = null;
+            _demoWindowsName = null;
             ShowDemoStep(DemoStep.Results);
         }
         catch (OperationCanceledException)
         {
             ReturnToDemoDevice();
-            _demoStatus.Text = _simulationAttachment is null
+            _demoStatus.Text = windows is not null
+                ? "Đã hủy lượt kiểm tra USB. Chọn lại ổ để thử lại."
+                : _simulationAttachment is null
                 ? "Đã hủy lượt kiểm tra vì USB mô phỏng đã rút."
                 : "Đã hủy lượt kiểm tra. Chọn lại USB để thử lại.";
         }
@@ -284,7 +317,7 @@ public partial class MainForm
             {
                 UpdateDemoButtons();
                 if (_demoStep == DemoStep.Results && _demoOpen.Enabled) _demoOpen.Select();
-                if (_demoStep == DemoStep.Device) (_demoAttach.Visible ? _demoAttach : _demoUse).Select();
+                if (_demoStep == DemoStep.Device) _demoDrives.Select();
             }
         }
     }

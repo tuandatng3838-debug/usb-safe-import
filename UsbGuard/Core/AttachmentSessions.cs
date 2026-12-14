@@ -46,6 +46,9 @@ public sealed class AttachmentSessions
 
     public bool HasAllowance(Guid session) => allowedOnce.Contains(session);
 
+    public bool IsReadable(Guid session) =>
+        current.Values.Any(volume => volume.SessionId == session && volume.VolumeReadable);
+
     public bool ConsumeAllowance(Guid session) => allowedOnce.Remove(session);
 
     public DecisionReason? BeginImport(Guid session, bool remembered)

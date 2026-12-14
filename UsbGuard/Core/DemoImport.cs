@@ -1,12 +1,16 @@
 namespace UsbGuard.Core;
 
-public sealed record DemoResult(DemoFixtureId FixtureId, string? InputHash, string? OutputHash, string Reason)
+public sealed record DemoResult(DemoFixtureId FixtureId, string? InputHash, string? OutputHash, string Reason, string? InputName = null)
 {
-    public string Name => DemoFixtures.Get(FixtureId).Name;
-    public bool CanOpen => OutputHash is not null;
+    internal const DemoFixtureId Unrecognized = (DemoFixtureId)(-1);
+    public string Name => InputName ?? (FixtureId == Unrecognized ? "Tệp ngoài bộ mẫu" : DemoFixtures.Get(FixtureId).Name);
+    public bool CanOpen => FixtureId != Unrecognized && OutputHash is not null;
 }
 
-public sealed record DemoOrigin(bool Simulated, Guid? AttachmentId = null, DecisionReason? DeviceDecision = null);
+public sealed record DemoOrigin(bool Simulated, Guid? AttachmentId = null, DecisionReason? DeviceDecision = null)
+{
+    public string Label => Simulated ? "USB mô phỏng" : "USB Windows";
+}
 
 public sealed record DemoRun(Guid Id, IReadOnlyList<DemoResult> Results, DemoOrigin? Origin = null);
 
@@ -23,25 +27,75 @@ public sealed class DemoImport(DemoRepository repository,
         VirusTotalLookup? virusTotal, params IScanEngine[] scanEngines)
         : this(repository, runWorker, scanEngines) => this.virusTotal = virusTotal;
 
-    public async Task<DemoRun> RunAsync(IEnumerable<DemoFixtureId> selection, CancellationToken cancel, DemoOrigin? origin = null)
+    public Task<DemoRun> RunAsync(IEnumerable<DemoFixtureId> selection, CancellationToken cancel)
     {
-        if (origin is { Simulated: false })
-            throw new ArgumentException("Tệp mẫu đi kèm phải được ghi là USB mô phỏng.", nameof(origin));
-        var fixtures = selection.Distinct().Select(DemoFixtures.Get).ToArray();
-        if (fixtures.Length == 0) throw new ArgumentException("Chọn ít nhất một tệp mẫu.", nameof(selection));
+        var files = selection.Distinct().Select(id => DemoFixtures.Get(id))
+            .Select(fixture => (fixture.Name, (DemoFixture?)fixture)).ToArray();
+        return ProcessAsync(files, (name, token) =>
+            DemoFixtures.ReadAsync(files.Single(file => file.Name == name).Item2!, token),
+            static () => true, new DemoOrigin(Simulated: true), cancel);
+    }
+
+    public Task<DemoRun> RunUsbPngAsync(IEnumerable<string> selection,
+        Func<string, CancellationToken, Task<byte[]>> readSnapshot, Func<bool> sameAttachment,
+        DemoOrigin origin, CancellationToken cancel)
+    {
+        if (origin.AttachmentId is not Guid id || id == Guid.Empty ||
+            origin.DeviceDecision is not (DecisionReason.AllowedOnce or DecisionReason.Remembered))
+            throw new ArgumentException("Phiên gắn USB chưa được cho phép nhập.", nameof(origin));
+        var pngs = new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.TextFake }
+            .Select(DemoFixtures.Get).ToDictionary(fixture => fixture.Name, StringComparer.Ordinal);
+        var files = selection.Distinct(StringComparer.Ordinal)
+            .Select(name => (name, pngs.GetValueOrDefault(name))).ToArray();
+        return ProcessAsync(files, readSnapshot, sameAttachment, origin, cancel);
+    }
+
+    async Task<DemoRun> ProcessAsync((string Name, DemoFixture? Fixture)[] files,
+        Func<string, CancellationToken, Task<byte[]>> readSnapshot, Func<bool> sameAttachment,
+        DemoOrigin origin, CancellationToken cancel)
+    {
+        if (files.Length == 0) throw new ArgumentException("Chọn ít nhất một tệp.", nameof(files));
+        void EnsureAttachment()
+        {
+            cancel.ThrowIfCancellationRequested();
+            if (!sameAttachment()) throw new OperationCanceledException("Phiên gắn USB đã thay đổi.", cancel);
+        }
+
+        EnsureAttachment();
         var id = Guid.NewGuid();
         string staging = repository.CreateStaging(id);
         try
         {
-            var results = new List<DemoResult>(fixtures.Length);
-            foreach (var fixture in fixtures)
+            var results = new List<DemoResult>(files.Length);
+            foreach (var (name, fixture) in files)
             {
-                cancel.ThrowIfCancellationRequested();
-                results.Add(await InspectAsync(fixture, staging, cancel).ConfigureAwait(false));
+                EnsureAttachment();
+                if (fixture is null)
+                {
+                    results.Add(new(DemoResult.Unrecognized, null, null, "Tệp nằm ngoài bộ mẫu PNG được phép.", name));
+                    continue;
+                }
+
+                byte[] snapshot;
+                try { snapshot = await readSnapshot(name, cancel).ConfigureAwait(false); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    EnsureAttachment();
+                    string reason = ex switch
+                    {
+                        PngInputLimitException => ex.Message,
+                        _ when origin.Simulated => "Tệp mẫu thiếu hoặc không khớp SHA-256.",
+                        InvalidDataException => "Tệp không phải tệp thường trong thư mục gốc USB.",
+                        _ => "Không đọc được tệp từ USB."
+                    };
+                    results.Add(new(fixture.Id, null, null, reason));
+                    continue;
+                }
+                EnsureAttachment();
+                results.Add(await InspectAsync(fixture, snapshot, staging, cancel).ConfigureAwait(false));
             }
-            cancel.ThrowIfCancellationRequested();
-            var run = new DemoRun(id, results, origin ?? new DemoOrigin(Simulated: true));
-            repository.Commit(run);
+            var run = new DemoRun(id, results, origin);
+            repository.Commit(run, EnsureAttachment);
             return run;
         }
         finally
@@ -50,29 +104,26 @@ public sealed class DemoImport(DemoRepository repository,
         }
     }
 
-    async Task<DemoResult> InspectAsync(DemoFixture fixture, string staging, CancellationToken cancel)
+    async Task<DemoResult> InspectAsync(DemoFixture fixture, byte[] snapshot, string staging, CancellationToken cancel)
     {
-        byte[] snapshot;
-        try
-        {
-            snapshot = await DemoFixtures.ReadAsync(fixture, cancel).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or InvalidDataException)
-        {
-            return new(fixture.Id, null, null, "Tệp mẫu thiếu hoặc không khớp SHA-256.");
-        }
-        var input = new ScanInput(fixture.Id, fixture.InputHash, snapshot);
+        if (snapshot.Length > DemoFixtures.InputLimit(fixture))
+            return new(fixture.Id, null, null, "Tệp vượt kích thước cho phép.");
+        var input = new ScanInput(fixture.Id, DemoFixtureManifest.Hash(snapshot), snapshot);
         var results = new List<string>(engines.Length);
         string AuditedReason(string reason) => $"{reason} [{string.Join("; ", results)}]";
+        if (input.Sha256 != fixture.InputHash)
+            return new(fixture.Id, input.Sha256, null, "Tệp mẫu không khớp SHA-256.");
         foreach (var engine in engines)
         {
             var scan = await ScanAsync(engine, input, cancel).ConfigureAwait(false);
             cancel.ThrowIfCancellationRequested();
             results.Add($"{engine.Name}: {scan.Status}");
             if (scan.Status != ScanStatus.NoDetection)
-                return new(fixture.Id, fixture.InputHash, null,
+                return new(fixture.Id, input.Sha256, null,
                     AuditedReason(scan.Detail ?? "Engine không xác nhận tệp đủ điều kiện xử lý."));
         }
+        if (!fixture.CanSanitize)
+            return new(fixture.Id, input.Sha256, null, "Tệp mẫu không có đầu ra được phép.");
 
         if (virusTotal is not null)
         {

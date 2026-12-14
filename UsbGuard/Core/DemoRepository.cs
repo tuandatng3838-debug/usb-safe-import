@@ -7,7 +7,8 @@ namespace UsbGuard.Core;
 
 public sealed record DemoLease(Guid Id, string SharePath, string ConfigPath, IReadOnlyList<DemoFixtureId> Fixtures);
 public sealed record DemoReportFile(DemoResult Result, string SandboxStatus);
-public sealed record DemoReport(Guid RunId, string TimeUtc, string? AppVersion, long AuditEvents, IReadOnlyList<DemoReportFile> Files);
+public sealed record DemoReport(Guid RunId, string TimeUtc, string? AppVersion, long AuditEvents,
+    IReadOnlyList<DemoReportFile> Files, DemoOrigin? Origin);
 
 public sealed class DemoRepository : IDisposable
 {
@@ -47,7 +48,7 @@ public sealed class DemoRepository : IDisposable
                     time TEXT NOT NULL, file_count INTEGER NOT NULL, status TEXT NOT NULL, requested TEXT);
                 """);
             cmd.ExecuteNonQuery();
-            EnsureRunColumns(db);
+            EnsureHistoryColumns(db);
             DemoAudit.Initialize(db);
             ReconcileDirectories(db);
         }
@@ -73,15 +74,19 @@ public sealed class DemoRepository : IDisposable
         return cmd;
     }
 
-    static void EnsureRunColumns(SqliteConnection db)
+    static void EnsureHistoryColumns(SqliteConnection db)
     {
         using var txn = db.BeginTransaction(deferred: false);
-        foreach (string name in new[] { "app_version", "source", "attachment", "device_decision" })
+        foreach (var (table, name) in new[]
         {
-            using var check = Command(db, "SELECT 1 FROM pragma_table_info('demo_run') WHERE name=$name", ("$name", name));
+            ("demo_run", "app_version"), ("demo_run", "source"), ("demo_run", "attachment"),
+            ("demo_run", "device_decision"), ("demo_result", "input_name")
+        })
+        {
+            using var check = Command(db, "SELECT 1 FROM pragma_table_info($table) WHERE name=$name", ("$table", table), ("$name", name));
             check.Transaction = txn;
             if (check.ExecuteScalar() is not null) continue;
-            using var migrate = Command(db, $"ALTER TABLE demo_run ADD COLUMN {name} TEXT");
+            using var migrate = Command(db, $"ALTER TABLE {table} ADD COLUMN {name} TEXT");
             migrate.Transaction = txn;
             migrate.ExecuteNonQuery();
         }
@@ -118,16 +123,27 @@ public sealed class DemoRepository : IDisposable
         return bytes;
     }
 
-    internal void Commit(DemoRun run)
+    internal void Commit(DemoRun run, Action ensureAttachment)
     {
+        ensureAttachment();
         string export = DirectoryFor(published, run.Id);
         Directory.Move(DirectoryFor(staging, run.Id), export);
         // An interruption before commit leaves an orphan directory for startup reconciliation.
+        try { WriteRun(run, ensureAttachment); }
+        catch (OperationCanceledException)
+        {
+            DeleteDirectory(export);
+            throw;
+        }
+    }
+
+    void WriteRun(DemoRun run, Action ensureAttachment)
+    {
         using var db = Open();
         using var txn = db.BeginTransaction(deferred: false);
         string id = run.Id.ToString("N");
         string time = DemoAudit.UtcNow();
-        string? source = run.Origin is { } origin ? origin.Simulated ? "simulation" : "windows" : null;
+        string? source = run.Origin?.Simulated switch { true => "simulation", false => "windows", _ => null };
         string? attachment = run.Origin?.AttachmentId?.ToString("N");
         string? deviceDecision = run.Origin?.DeviceDecision?.ToString();
         using var session = Command(db, """
@@ -138,15 +154,20 @@ public sealed class DemoRepository : IDisposable
         session.Transaction = txn;
         session.ExecuteNonQuery();
         DemoAudit.RecordRun(db, txn, id, time, AppVersion, source, attachment, deviceDecision);
+        int rejected = 0;
         foreach (var item in run.Results)
         {
-            using var result = Command(db, "INSERT INTO demo_result VALUES ($id,$fixture,$input,$output,$reason)",
-                ("$id", id), ("$fixture", (int)item.FixtureId), ("$input", item.InputHash),
-                ("$output", item.OutputHash), ("$reason", item.Reason));
+            int key = item.FixtureId == DemoResult.Unrecognized ? --rejected : (int)item.FixtureId;
+            using var result = Command(db, """
+                INSERT INTO demo_result(run_id,fixture,input_hash,output_hash,reason,input_name)
+                VALUES ($id,$fixture,$input,$output,$reason,$name)
+                """, ("$id", id), ("$fixture", key), ("$input", item.InputHash),
+                ("$output", item.OutputHash), ("$reason", item.Reason), ("$name", item.InputName));
             result.Transaction = txn;
             result.ExecuteNonQuery();
-            DemoAudit.RecordDecision(db, txn, id, item);
+            DemoAudit.RecordDecision(db, txn, id, key, item);
         }
+        ensureAttachment();
         txn.Commit();
     }
 
@@ -171,15 +192,15 @@ public sealed class DemoRepository : IDisposable
 
     DemoRun ReadRun(SqliteConnection db, SqliteTransaction txn, Guid id, bool auditVerified = false)
     {
-        using var cmd = Command(db, "SELECT fixture,input_hash,output_hash,reason FROM demo_result WHERE run_id=$id ORDER BY fixture",
+        using var cmd = Command(db, "SELECT fixture,input_hash,output_hash,reason,input_name FROM demo_result WHERE run_id=$id ORDER BY fixture",
             ("$id", id.ToString("N")));
         cmd.Transaction = txn;
         var results = new List<DemoResult>();
         using (var rows = cmd.ExecuteReader())
         {
             while (rows.Read())
-                results.Add(new DemoResult((DemoFixtureId)rows.GetInt32(0), rows.IsDBNull(1) ? null : rows.GetString(1),
-                    rows.IsDBNull(2) ? null : rows.GetString(2), rows.GetString(3)));
+                results.Add(new DemoResult(ReadFixture(rows.GetInt32(0)), rows.GetValue(1) as string,
+                    rows.GetValue(2) as string, rows.GetString(3), rows.GetValue(4) as string));
         }
         bool documentsAudited = auditVerified ||
             (results.Any(item => item.CanOpen && DemoFixtures.Get(item.FixtureId).UsesRecordedHash) &&
@@ -187,7 +208,7 @@ public sealed class DemoRepository : IDisposable
         for (int i = 0; i < results.Count; i++)
         {
             var result = results[i];
-            if (result.OutputHash is not string hash) continue;
+            if (!result.CanOpen || result.OutputHash is not string hash) continue;
             var fixture = DemoFixtures.Get(result.FixtureId);
             try
             {
@@ -206,11 +227,7 @@ public sealed class DemoRepository : IDisposable
             ("$id", id.ToString("N")));
         session.Transaction = txn;
         using var data = session.ExecuteReader();
-        DemoOrigin? origin = data.Read() && data.GetValue(0) is string source && source is "simulation" or "windows"
-            ? new DemoOrigin(source == "simulation",
-                Guid.TryParseExact(data.GetValue(1) as string, "N", out var attachment) ? attachment : null,
-                Enum.TryParse<DecisionReason>(data.GetValue(2) as string, out var decision) ? decision : null)
-            : null;
+        DemoOrigin? origin = data.Read() ? ReadOrigin(data, 0) : null;
         return new DemoRun(id, results, origin);
     }
 
@@ -341,10 +358,7 @@ public sealed class DemoRepository : IDisposable
                         WHEN v.requested IS NOT NULL THEN 'Đã yêu cầu mở'
                         ELSE 'Đang chờ xác nhận' END
                      FROM demo_view v WHERE v.run_id=r.id ORDER BY v.time DESC, v.rowid DESC LIMIT 1), '') END AS 'Windows Sandbox',
-                   r.app_version,
-                   CASE r.source WHEN 'simulation' THEN 'USB mô phỏng'
-                        WHEN 'windows' THEN 'USB Windows' ELSE 'Lịch sử cũ' END AS 'Nguồn',
-                   r.attachment, r.device_decision
+                   r.app_version, r.source, r.attachment, r.device_decision, d.input_name
             FROM demo_run r JOIN demo_result d ON d.run_id=r.id
             """;
 
@@ -365,15 +379,16 @@ public sealed class DemoRepository : IDisposable
         if (!rows.Read()) throw new InvalidDataException("Không tìm thấy phiên đã chọn.");
         string time = rows.GetString(0);
         string? version = rows.IsDBNull(7) ? null : rows.GetString(7);
+        var origin = ReadOrigin(rows, 8);
         var files = new List<DemoReportFile>();
         do
         {
-            var item = new DemoResult((DemoFixtureId)rows.GetInt32(2), rows.IsDBNull(4) ? null : rows.GetString(4),
-                rows.IsDBNull(5) ? null : rows.GetString(5), rows.GetString(3));
+            var item = new DemoResult(ReadFixture(rows.GetInt32(2)), rows.GetValue(4) as string,
+                rows.GetValue(5) as string, rows.GetString(3), rows.GetValue(11) as string);
             files.Add(new DemoReportFile(item, rows.GetString(6)));
         }
         while (rows.Read());
-        return new DemoReport(id, time, version, audit.Events, files);
+        return new DemoReport(id, time, version, audit.Events, files, origin);
     }
 
     public DataTable GetHistory()
@@ -387,11 +402,25 @@ public sealed class DemoRepository : IDisposable
             table.Columns.Add(name, typeof(string));
         while (rows.Read())
         {
-            string name = DemoFixtures.Get((DemoFixtureId)rows.GetInt32(2)).Name;
-            table.Rows.Add(rows.GetString(0), rows.GetString(8), rows.GetString(1), name, rows.GetString(3),
+            var fixture = ReadFixture(rows.GetInt32(2));
+            string name = rows.GetValue(11) as string ??
+                (fixture == DemoResult.Unrecognized ? "Tệp ngoài bộ mẫu" : DemoFixtures.Get(fixture).Name);
+            table.Rows.Add(rows.GetString(0), ReadOrigin(rows, 8)?.Label ?? "Lịch sử cũ", rows.GetString(1), name, rows.GetString(3),
                 rows.GetValue(4), rows.GetValue(5), rows.GetString(6), rows.GetValue(9), rows.GetValue(10));
         }
         return table;
+    }
+
+    static DemoFixtureId ReadFixture(int key) => key < 0 ? DemoResult.Unrecognized : (DemoFixtureId)key;
+
+    static DemoOrigin? ReadOrigin(SqliteDataReader rows, int column)
+    {
+        string? source = rows.GetValue(column) as string;
+        if (source is not ("simulation" or "windows")) return null;
+        var attachment = Guid.TryParseExact(rows.GetValue(column + 1) as string, "N", out var id) ? id : (Guid?)null;
+        var decision = Enum.TryParse<DecisionReason>(rows.GetValue(column + 2) as string, out var reason)
+            ? reason : (DecisionReason?)null;
+        return new DemoOrigin(source == "simulation", attachment, decision);
     }
 
     void ReconcileDirectories(SqliteConnection db)

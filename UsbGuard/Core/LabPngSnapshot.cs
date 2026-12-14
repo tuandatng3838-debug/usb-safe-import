@@ -1,5 +1,7 @@
 namespace UsbGuard.Core;
 
+internal sealed class PngInputLimitException() : IOException("Tệp vượt giới hạn đầu vào 20 MiB.");
+
 public static class LabPngSnapshot
 {
     public const int MaxInputBytes = 20 * 1024 * 1024;
@@ -17,7 +19,7 @@ public static class LabPngSnapshot
             if (!sameAttachment()) throw new IOException("USB attachment changed.");
             int count = await verifiedHandle.ReadAsync(buffer.AsMemory(), cancellationToken).ConfigureAwait(false);
             if (count == 0) break;
-            if (snapshot.Length + count > MaxInputBytes) throw new InvalidDataException("PNG exceeds the input limit.");
+            if (snapshot.Length + count > MaxInputBytes) throw new PngInputLimitException();
             snapshot.Write(buffer, 0, count);
         }
         cancellationToken.ThrowIfCancellationRequested();

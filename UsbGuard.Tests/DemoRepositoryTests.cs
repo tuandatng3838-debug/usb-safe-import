@@ -18,6 +18,75 @@ public class DemoRepositoryTests : IDisposable
         new(repo, (_, input, _) => Task.FromResult(DemoFixtureTests.InflatePixels(input)));
 
     [Fact]
+    public async Task UsbPngIntakeUsesOnlyTheSelectedSnapshotsAndAuditsRejectedFiles()
+    {
+        using var repo = Open();
+        byte[] golden = await DemoFixtures.ReadAsync(DemoFixtures.Get(DemoFixtureId.GoldCircle), CancellationToken.None);
+        byte[] fake = await DemoFixtures.ReadAsync(DemoFixtures.Get(DemoFixtureId.TextFake), CancellationToken.None);
+        var snapshots = new Dictionary<string, byte[]>
+        {
+            ["gold-circle.png"] = golden,
+            ["text-fake.png"] = fake,
+            ["green-square.png"] = fake
+        };
+        var origin = new DemoOrigin(false, Guid.NewGuid(), DecisionReason.AllowedOnce);
+        var run = await Import(repo).RunUsbPngAsync(
+            ["gold-circle.png", "text-fake.png", "green-square.png", "note.txt", "notes.pdf"],
+            (name, _) => Task.FromResult(snapshots[name]), static () => true, origin, CancellationToken.None);
+
+        Assert.Equal(origin, repo.Reload(run.Id).Origin);
+        Assert.Equal(origin, repo.ReadReport(run.Id).Origin);
+        Assert.Equal("gold-circle.png", Assert.Single(run.Results, item => item.CanOpen).Name);
+        Assert.Equal("2CF6813CE2B0E5F89CFAB1214639C90E3EB6FC7F2BB589808948A5B2BB504535",
+            run.Results.Single(item => item.Name == "green-square.png").InputHash);
+        Assert.Equal(["note.txt", "notes.pdf"], repo.Reload(run.Id).Results
+            .Where(item => item.InputHash is null).Select(item => item.Name).Order().ToArray());
+        Assert.True(repo.VerifyAudit().Valid);
+        Assert.Equal([DemoFixtureId.GoldCircle], repo.PrepareView(run).Fixtures);
+    }
+
+    [Fact]
+    public async Task CorruptAndOversizePngsCannotReachTheWorker()
+    {
+        using var repo = Open();
+        byte[] corrupt = await DemoFixtures.ReadAsync(DemoFixtures.Get(DemoFixtureId.GoldCircle), CancellationToken.None);
+        corrupt[^1] ^= 1;
+        var origin = new DemoOrigin(true, Guid.NewGuid(), DecisionReason.AllowedOnce);
+        var import = new DemoImport(repo, (_, _, _) => throw new InvalidOperationException("Unexpected worker invocation"));
+
+        var run = await import.RunUsbPngAsync(["gold-circle.png", "green-square.png"], async (name, cancel) =>
+        {
+            if (name == "gold-circle.png") return corrupt;
+            using var stream = new MemoryStream(new byte[LabPngSnapshot.MaxInputBytes + 1]);
+            return await LabPngSnapshot.ReadAsync(stream, static () => true, cancel);
+        }, static () => true, origin, CancellationToken.None);
+
+        Assert.All(run.Results, item => Assert.False(item.CanOpen));
+        Assert.Contains("SHA-256", run.Results[0].Reason);
+        Assert.Contains("giới hạn", run.Results[1].Reason);
+        Assert.Throws<InvalidDataException>(() => repo.PrepareView(run));
+    }
+
+    [Fact]
+    public async Task UsbPngIntakeCannotPublishAfterAnAttachmentChangeDuringProcessing()
+    {
+        using var repo = Open();
+        byte[] golden = await DemoFixtures.ReadAsync(DemoFixtures.Get(DemoFixtureId.GoldCircle), CancellationToken.None);
+        bool attached = true;
+        var import = new DemoImport(repo, (_, source, _) =>
+        {
+            attached = false;
+            return Task.FromResult(DemoFixtureTests.InflatePixels(source));
+        });
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import.RunUsbPngAsync(["gold-circle.png"],
+            (_, _) => Task.FromResult(golden), () => attached, new DemoOrigin(false, Guid.NewGuid(), DecisionReason.Remembered),
+            CancellationToken.None));
+        Assert.Null(repo.Latest());
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "staging")));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "published")));
+    }
+
+    [Fact]
     public async Task LaunchUsesOnlyTwoVerifiedFilesAndRestartsWithPendingLease()
     {
         Guid leaseId;

@@ -33,7 +33,11 @@ public static class DemoReportPdf
         title.Format.SpaceAfter = Unit.FromPoint(10);
         AddField(section, "Mã phiên", report.RunId.ToString("N"));
         AddField(section, "Thời gian (UTC)", report.TimeUtc);
-        AddField(section, "Nguồn phiên", "Bộ mẫu demo nhúng trong USB Safe Import");
+        AddField(section, "Nguồn phiên", report.Origin?.Label ?? "Lịch sử cũ");
+        if (report.Origin?.AttachmentId is Guid attachment)
+            AddField(section, "Phiên gắn USB", attachment.ToString("N"));
+        if (report.Origin?.DeviceDecision is { } decision)
+            AddField(section, "Quyết định thiết bị", decision == DecisionReason.AllowedOnce ? "Chỉ dùng lần này" : "USB ghi nhớ");
         AddField(section, "Chính sách", "Chỉ xử lý tệp mẫu đã ghim SHA-256 qua các kiểm tra bắt buộc.");
         AddField(section, "Bản ứng dụng lúc nhập", report.AppVersion ?? "Phiên cũ chưa ghi phiên bản");
         AddField(section, "Đối chiếu nhật ký", $"{report.AuditEvents} sự kiện khớp chuỗi và dữ liệu SQLite hiện có.");

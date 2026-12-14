@@ -25,6 +25,8 @@ PNG mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker
 
 Khi Windows Sandbox không khởi chạy được, kết quả kiểm tra vẫn được lưu để thử mở lại. Lịch sử ghi **Đã yêu cầu mở** khi Windows nhận yêu cầu khởi chạy. Kiểm tra bằng mắt để xác nhận hai ảnh thực sự hiện trong cửa sổ Sandbox.
 
+Trong lab, có thể chọn USB Windows ở bước chọn ổ. Với ổ lạ, chọn **Chỉ dùng lần này**, hoặc **Ghi nhớ** khi ổ có định danh ổn định. Ứng dụng chỉ liệt kê tệp trong thư mục gốc và chỉ tái tạo PNG thuộc bộ mẫu đã ghim. Dùng [phiếu Endpoint Lab](../docs/Endpoint-Lab.md) để nghiệm thu cắm/rút, đối chứng A/B và chính sách Windows.
+
 VirusTotal mặc định tắt, kể cả khi đã có API key từ trước. Để bật, chọn **Tra cứu SHA-256 bằng VirusTotal** trong **Cài đặt** rồi lưu. Từ lượt kiểm tra tiếp theo, ứng dụng chỉ gửi SHA-256 đến API tra cứu báo cáo sau khi tệp qua các engine bắt buộc. Báo cáo đánh dấu tệp đáng ngờ hoặc độc hại sẽ chặn tệp. Trạng thái chưa có báo cáo, lỗi hoặc hết thời gian được lưu riêng trong lịch sử.
 
 ## Kiểm tra nhật ký demo
