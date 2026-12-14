@@ -1,14 +1,14 @@
 # Bàn giao demo USB Safe Import
 
-Ứng viên demo Windows x64 được dựng từ commit `5ac8b7291cb7ff50aeb5ee0e3b7b98ee3abd88c8`. Luồng **Demo an toàn** dùng bảy mẫu nhúng và chạy được khi máy chưa gắn USB.
+Ứng viên Windows x64 trên nhánh `integration/usb-safe-import-demo` dùng luồng PNG ba bước. Xem SHA, kiểm thử CI và các ca đã có bằng chứng trong [PR tích hợp](https://github.com/tuandatng3838-debug/usb-safe-import/pull/11). Các số liệu của ứng viên `5ac8b72` trong bảng bên dưới là bằng chứng lịch sử.
 
 ## Chạy demo và lưu bằng chứng
 
 1. Giải nén toàn bộ gói ứng dụng vào một thư mục. Giữ thư mục `Worker` cạnh `UsbGuard.exe`. Máy chạy cần .NET 8 Desktop Runtime x64. Dùng tài khoản thường để mở ứng dụng. Kiểm tra Microsoft Defender và Windows Sandbox trên máy demo trước khi trình diễn.
-2. Vào **Demo an toàn**, chọn **Dùng USB mẫu**. Giữ cả bảy tệp được chọn rồi bấm **Kiểm tra tệp**. Khi Defender xác nhận đủ các mẫu hợp lệ, màn hình kết quả cho phép mở sáu tệp và từ chối `text-fake.png` vì sai chữ ký PNG.
-3. Bấm **Mở 6 tệp**. Trong Windows Sandbox, đối chiếu hai ảnh và thử mở từng tài liệu từ tab tương ứng. Ghi riêng kết quả hiển thị, tên và phiên bản trình xem cho PDF, DOCX, XLSX, PPTX. Khi guest thiếu trình xem, ghi **Thiếu trình xem** cho đúng định dạng.
+2. Vào **Nhập tệp an toàn**, chọn **USB mô phỏng**, rồi **Chỉ dùng lần này**. Giữ `gold-circle.png` và `text-fake.png` được chọn rồi bấm **Kiểm tra tệp**. Đối chiếu hai kết quả, gồm lý do chữ ký PNG sai tại tệp giả.
+3. Bấm **Mở 1 tệp**. Trong Windows Sandbox, đối chiếu ảnh hiển thị. Mở thư mục **Clean** để xác nhận chỉ có PNG đã dựng lại, rồi thử tạo thư mục để kiểm quyền ghi. Ca PDF và DOCX có phiếu thử riêng trên guest có trình xem thích hợp.
 4. Chụp trạng thái ứng dụng và kết quả quan sát trong guest. Sau khi đóng Windows Sandbox, bấm **Xác nhận Sandbox đã đóng**. Nếu lần mở lỗi, giữ mã phiên và thử lại sau khi Sandbox khả dụng.
-5. Trong **Lịch sử demo**, bấm **Kiểm tra nhật ký**. Chọn một dòng của phiên vừa chạy và bấm **Xuất báo cáo PDF**. Đối chiếu tên tệp, quyết định, kết quả engine, hash và phiên bản ứng dụng với phiên đã chọn.
+5. Trong **Lịch sử demo**, bấm **Kiểm tra nhật ký**. Chọn một dòng của phiên vừa chạy và bấm **Xuất báo cáo PDF**. Đối chiếu nguồn, phiên gắn, quyết định thiết bị, tên tệp, kết quả engine, hash và phiên bản ứng dụng với phiên đã chọn.
 
 Để dựng lại từ mã nguồn, chạy lệnh ở thư mục gốc bằng SDK đã ghim trong `global.json`.
 
@@ -16,7 +16,7 @@
 dotnet --version
 dotnet build UsbGuard/UsbGuard.csproj -c Release
 dotnet test UsbGuard.Tests/UsbGuard.Tests.csproj -c Release
-dotnet publish UsbGuard/UsbGuard.csproj -c Release
+dotnet publish UsbGuard/UsbGuard.csproj -c Release -r win-x64 --self-contained false
 ```
 
 ## Mốc nghiệm thu
@@ -40,5 +40,6 @@ Dùng bản sao cấu hình ban đầu và đường quản trị dự phòng đ
 ## Mã nguồn và hướng dẫn chi tiết
 
 - [Hướng dẫn ứng dụng và lịch sử demo](../UsbGuard/README.md)
+- [Kế hoạch demo ngày 14/12/2026](superpowers/plans/2026-12-14-usb-safe-import-demo.md)
 - [Phép thử Worker AppContainer](Worker-AppContainer-Lab.md)
 - [Kế hoạch và tiêu chí nghiệm thu](USB_Safe_Import_Ke_Hoach_Cuoi.md)
