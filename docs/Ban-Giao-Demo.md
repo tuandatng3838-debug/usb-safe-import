@@ -6,7 +6,7 @@
 
 1. Giải nén toàn bộ gói ứng dụng vào một thư mục. Giữ thư mục `Worker` cạnh `UsbGuard.exe`. Máy chạy cần .NET 8 Desktop Runtime x64. Dùng tài khoản thường để mở ứng dụng. Kiểm tra Microsoft Defender và Windows Sandbox trên máy demo trước khi trình diễn.
 2. Vào **Nhập tệp an toàn**, chọn **USB mô phỏng**, rồi **Chỉ dùng lần này**. Giữ `gold-circle.png` và `text-fake.png` được chọn rồi bấm **Kiểm tra tệp**. Đối chiếu hai kết quả, gồm lý do chữ ký PNG sai tại tệp giả.
-3. Bấm **Mở 1 tệp**. Trong Windows Sandbox, đối chiếu ảnh hiển thị. Mở thư mục **Clean** để xác nhận chỉ có PNG đã dựng lại, rồi thử tạo thư mục để kiểm quyền ghi. Ca PDF và DOCX có phiếu thử riêng trên guest có trình xem thích hợp.
+3. Bấm **Mở 1 tệp**. Trong Windows Sandbox, đối chiếu ảnh hiển thị. Mở thư mục **Clean** để xác nhận chỉ có PNG đã dựng lại, rồi thử tạo thư mục để kiểm quyền ghi. Với ca PDF tùy chọn, chọn thêm `raster-sample.pdf` ở bước 2 rồi mở tab tài liệu và xác nhận Edge hiển thị đủ hai trang. DOCX chờ trình xem trong guest.
 4. Chụp trạng thái ứng dụng và kết quả quan sát trong guest. Sau khi đóng Windows Sandbox, bấm **Xác nhận Sandbox đã đóng**. Nếu lần mở lỗi, giữ mã phiên và thử lại sau khi Sandbox khả dụng.
 5. Trong **Lịch sử demo**, bấm **Kiểm tra nhật ký**. Chọn một dòng của phiên vừa chạy và bấm **Xuất báo cáo PDF**. Đối chiếu nguồn, phiên gắn, quyết định thiết bị, tên tệp, kết quả engine, hash và phiên bản ứng dụng với phiên đã chọn.
 

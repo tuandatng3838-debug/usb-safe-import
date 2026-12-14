@@ -256,7 +256,11 @@ public class DemoRepositoryTests : IDisposable
         using var repo = Open();
         var import = new DemoImport(repo, (fixture, input, _) => Task.FromResult(fixture.IsPdf
             ? new byte[DemoFixtureManifest.PdfPayloadLength] : DemoFixtureTests.InflatePixels(input)));
-        var run = await import.RunAsync([DemoFixtureId.RasterPdf, DemoFixtureId.GoldCircle], CancellationToken.None);
+        var origin = new DemoOrigin(true, Guid.NewGuid(), DecisionReason.AllowedOnce);
+        var run = await import.RunSimulatedAsync([DemoFixtureId.RasterPdf, DemoFixtureId.GoldCircle, DemoFixtureId.TextFake],
+            origin, static () => true, CancellationToken.None);
+        Assert.Equal(origin, repo.ReadReport(run.Id).Origin);
+        Assert.False(Assert.Single(run.Results, item => item.FixtureId == DemoFixtureId.TextFake).CanOpen);
         var pdf = Assert.Single(run.Results, item => item.FixtureId == DemoFixtureId.RasterPdf);
         Assert.True(pdf.CanOpen);
         Assert.NotEqual(pdf.InputHash, pdf.OutputHash);

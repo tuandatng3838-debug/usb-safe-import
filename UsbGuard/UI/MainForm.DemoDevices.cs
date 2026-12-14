@@ -4,7 +4,7 @@ namespace UsbGuard.UI;
 
 public partial class MainForm
 {
-    const string SimulatedDeviceOption = "USB mô phỏng · Bộ mẫu PNG";
+    const string SimulatedDeviceOption = "USB mô phỏng · Bộ mẫu demo";
     readonly ComboBox _demoDrives = new()
     {
         Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Nguồn USB"
@@ -77,7 +77,7 @@ public partial class MainForm
         if (SelectedWindowsDemoDevice is not { } row)
         {
             if (_simulationAttachment is not { } example || !_simulationSessions.AllowOnce(example.SessionId)) return;
-            ShowDemoFiles(DemoPngs.Select(id => new UsbRootFile(DemoFixtures.Get(id).Name, DemoFixtures.EmbeddedSize(id))),
+            ShowDemoFiles(SimulatedFixtures.Select(id => new UsbRootFile(DemoFixtures.Get(id).Name, DemoFixtures.EmbeddedSize(id))),
                 simulated: true);
             return;
         }

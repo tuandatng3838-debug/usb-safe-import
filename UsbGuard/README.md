@@ -23,6 +23,8 @@ PNG mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker
 3. Kiểm tra `gold-circle.png` có nhãn **Có thể mở** và `text-fake.png` có nhãn **Không thể mở** vì sai chữ ký PNG. Bấm **Mở 1 tệp** để gửi yêu cầu mở ảnh dựng lại trong Windows Sandbox.
 4. Xem nguồn **USB mô phỏng**, phiên gắn, quyết định, kết quả và SHA-256 trong **Lịch sử demo**. Khi xem xong, đóng toàn bộ cửa sổ Windows Sandbox rồi chọn **Xác nhận Sandbox đã đóng** trong ứng dụng.
 
+Muốn trình diễn PDF, chọn thêm `raster-sample.pdf` ở bước chọn tệp. Mở tab PDF trong Windows Sandbox rồi bấm **Open in the Sandbox viewer**. Microsoft Edge đã hiển thị hai trang dựng lại trong Sandbox tắt mạng. DOCX chờ trình xem trong guest.
+
 Khi Windows Sandbox không khởi chạy được, kết quả kiểm tra vẫn được lưu để thử mở lại. Lịch sử ghi **Đã yêu cầu mở** khi Windows nhận yêu cầu khởi chạy. Kiểm tra bằng mắt để xác nhận ảnh thực sự hiện trong cửa sổ Sandbox.
 
 Trong lab, có thể chọn USB Windows ở bước chọn ổ. Với ổ lạ, chọn **Chỉ dùng lần này**, hoặc **Ghi nhớ** khi ổ có định danh ổn định. Ứng dụng chỉ liệt kê tệp trong thư mục gốc và chỉ tái tạo PNG thuộc bộ mẫu đã ghim. Dùng [phiếu Endpoint Lab](../docs/Endpoint-Lab.md) để nghiệm thu cắm/rút, đối chứng A/B và chính sách Windows.

@@ -27,27 +27,42 @@ public sealed class DemoImport(DemoRepository repository,
         VirusTotalLookup? virusTotal, params IScanEngine[] scanEngines)
         : this(repository, runWorker, scanEngines) => this.virusTotal = virusTotal;
 
-    public Task<DemoRun> RunAsync(IEnumerable<DemoFixtureId> selection, CancellationToken cancel)
+    public Task<DemoRun> RunAsync(IEnumerable<DemoFixtureId> selection, CancellationToken cancel) =>
+        RunEmbeddedAsync(selection, new DemoOrigin(Simulated: true), static () => true, cancel);
+
+    internal Task<DemoRun> RunSimulatedAsync(IEnumerable<DemoFixtureId> selection,
+        DemoOrigin origin, Func<bool> sameAttachment, CancellationToken cancel)
     {
-        var files = selection.Distinct().Select(id => DemoFixtures.Get(id))
-            .Select(fixture => (fixture.Name, (DemoFixture?)fixture)).ToArray();
-        return ProcessAsync(files, (name, token) =>
-            DemoFixtures.ReadAsync(files.Single(file => file.Name == name).Item2!, token),
-            static () => true, new DemoOrigin(Simulated: true), cancel);
+        if (!origin.Simulated) throw new ArgumentException("Tệp nhúng phải thuộc phiên USB mô phỏng.", nameof(origin));
+        RequireImportApproval(origin);
+        return RunEmbeddedAsync(selection, origin, sameAttachment, cancel);
+    }
+
+    Task<DemoRun> RunEmbeddedAsync(IEnumerable<DemoFixtureId> selection,
+        DemoOrigin origin, Func<bool> sameAttachment, CancellationToken cancel)
+    {
+        var fixtures = selection.Distinct().Select(DemoFixtures.Get).ToDictionary(fixture => fixture.Name);
+        return ProcessAsync(fixtures.Values.Select(fixture => (fixture.Name, (DemoFixture?)fixture)).ToArray(),
+            (name, token) => DemoFixtures.ReadAsync(fixtures[name], token), sameAttachment, origin, cancel);
     }
 
     public Task<DemoRun> RunUsbPngAsync(IEnumerable<string> selection,
         Func<string, CancellationToken, Task<byte[]>> readSnapshot, Func<bool> sameAttachment,
         DemoOrigin origin, CancellationToken cancel)
     {
-        if (origin.AttachmentId is not Guid id || id == Guid.Empty ||
-            origin.DeviceDecision is not (DecisionReason.AllowedOnce or DecisionReason.Remembered))
-            throw new ArgumentException("Phiên gắn USB chưa được cho phép nhập.", nameof(origin));
+        RequireImportApproval(origin);
         var pngs = new[] { DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.TextFake }
             .Select(DemoFixtures.Get).ToDictionary(fixture => fixture.Name, StringComparer.Ordinal);
         var files = selection.Distinct(StringComparer.Ordinal)
             .Select(name => (name, pngs.GetValueOrDefault(name))).ToArray();
         return ProcessAsync(files, readSnapshot, sameAttachment, origin, cancel);
+    }
+
+    static void RequireImportApproval(DemoOrigin origin)
+    {
+        if (origin.AttachmentId is not Guid id || id == Guid.Empty ||
+            origin.DeviceDecision is not (DecisionReason.AllowedOnce or DecisionReason.Remembered))
+            throw new ArgumentException("Phiên gắn USB chưa được cho phép nhập.", nameof(origin));
     }
 
     async Task<DemoRun> ProcessAsync((string Name, DemoFixture? Fixture)[] files,

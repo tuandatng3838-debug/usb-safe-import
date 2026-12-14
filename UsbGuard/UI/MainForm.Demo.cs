@@ -9,9 +9,10 @@ public partial class MainForm
 
     static readonly Color DemoTeal = Color.FromArgb(0, 98, 87);
     static readonly Color DemoWarning = Color.FromArgb(153, 83, 0);
-    static readonly DemoFixtureId[] DemoPngs = [DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.TextFake];
-    static readonly DeviceSnapshot SimulatedVolume = new(Guid.Empty, "SIMULATED-PNG", null, null, null,
-        @"simulation:\", true, "embedded-png");
+    static readonly DemoFixtureId[] SimulatedFixtures =
+        [DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.TextFake, DemoFixtureId.RasterPdf];
+    static readonly DeviceSnapshot SimulatedVolume = new(Guid.Empty, "SIMULATED-USB", null, null, null,
+        @"simulation:\", true, "embedded-fixtures");
     readonly Panel _demoStart = new() { Dock = DockStyle.Fill };
     readonly Panel _demoChoose = new() { Dock = DockStyle.Fill };
     readonly Panel _demoShow = new() { Dock = DockStyle.Fill };
@@ -223,7 +224,7 @@ public partial class MainForm
             _demoSource.Text = simulation ? "USB mô phỏng" : "USB Windows";
         _simulationDevice.Text = simulation
             ? _simulationAttachment is null ? "USB mô phỏng đã rút. Cắm lại để bắt đầu phiên mới."
-                : "Bộ mẫu PNG · USB lạ\nỨng dụng chưa cho nhập. Chọn Chỉ dùng lần này để tiếp tục."
+                : "Bộ mẫu demo · USB lạ\nỨng dụng chưa cho nhập. Chọn Chỉ dùng lần này để tiếp tục."
             : !_deviceSource.CanObserveVolumeChanges
                 ? $"{WindowsStatusText(windows!)}\nKhông theo dõi được cắm/rút USB. Khởi động lại ứng dụng để thử lại."
                 : $"{WindowsStatusText(windows!)}\n{AppDecisionText(decision!)}";
@@ -286,10 +287,9 @@ public partial class MainForm
                     throw new OperationCanceledException();
 
                 var origin = new DemoOrigin(Simulated: true, drive.SessionId, decision);
-                var fixtures = DemoPngs.Select(DemoFixtures.Get).ToDictionary(fixture => fixture.Name, StringComparer.Ordinal);
-                run = await Task.Run(() => import.RunUsbPngAsync(selection,
-                    (name, token) => DemoFixtures.ReadAsync(fixtures[name], token),
-                    () => Volatile.Read(ref _simulationAttachment)?.SessionId == drive.SessionId, origin, stop.Token));
+                var fixtures = SimulatedFixtures.Where(id => selection.Contains(DemoFixtures.Get(id).Name, StringComparer.Ordinal));
+                run = await Task.Run(() => import.RunSimulatedAsync(fixtures, origin,
+                    () => Volatile.Read(ref _simulationAttachment)?.SessionId == drive.SessionId, stop.Token));
             }
             if (_demoStep != DemoStep.Files || stop.IsCancellationRequested) return;
             _demoRun = run;
