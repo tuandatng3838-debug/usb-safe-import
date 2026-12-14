@@ -13,10 +13,6 @@ internal sealed class WorkerAppContainer : IDisposable
     internal const string SentinelName = "outside-sentinel.txt";
     internal const string SentinelText = "UsbGuard AppContainer isolation probe";
     const string WorkerName = "UsbGuard.Worker.exe";
-    // Danh sách tệp Worker được chép vào thư mục tạm. Kiểm tra môi trường dùng cùng danh sách này.
-    internal static readonly string[] RequiredFiles = { WorkerName, "UsbGuard.Worker.dll",
-        "UsbGuard.Worker.deps.json", "UsbGuard.Worker.runtimeconfig.json",
-        "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll" };
     readonly string profile = "UsbGuard.Worker." + Guid.NewGuid().ToString("N");
     readonly IntPtr sid;
     readonly DirectoryInfo root;
@@ -40,7 +36,9 @@ internal sealed class WorkerAppContainer : IDisposable
             code = root.CreateSubdirectory("Code");
             Allow(root, identity, FileSystemRights.Traverse, InheritanceFlags.None);
             Allow(code, identity, FileSystemRights.ReadAndExecute, InheritanceFlags.ObjectInherit | InheritanceFlags.ContainerInherit);
-            foreach (string name in RequiredFiles)
+            foreach (string name in new[] { WorkerName, "UsbGuard.Worker.dll",
+                "UsbGuard.Worker.deps.json", "UsbGuard.Worker.runtimeconfig.json",
+                "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll" })
             {
                 using var source = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Worker", name));
                 using var destination = new FileStream(Path.Combine(code.FullName, name), FileMode.CreateNew, FileAccess.Write);
@@ -241,6 +239,7 @@ internal sealed class WorkerAppContainer : IDisposable
     internal IReadOnlyDictionary<string, string> WorkerEnvironment()
     {
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        string runtime = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
         string temp = Path.Combine(profileLocalAppData, "Temp");
         var entries = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -251,16 +250,9 @@ internal sealed class WorkerAppContainer : IDisposable
             ["TMP"] = temp,
             ["WINDIR"] = windows
         };
-        if (FindDotNetRoot() is { } dotnetRoot)
-            entries["DOTNET_ROOT"] = dotnetRoot;
+        if (File.Exists(Path.Combine(runtime, "dotnet.exe")))
+            entries["DOTNET_ROOT"] = runtime;
         return entries;
-    }
-
-    /// <summary>Thư mục chứa dotnet.exe mà Worker dùng. Null khi máy không có .NET dùng chung.</summary>
-    internal static string? FindDotNetRoot()
-    {
-        string runtime = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
-        return File.Exists(Path.Combine(runtime, "dotnet.exe")) ? runtime : null;
     }
 
     void Cleanup(DirectoryInfo? path)

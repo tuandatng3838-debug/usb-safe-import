@@ -64,7 +64,7 @@ public static class EnvironmentCheck
                 ? new("sandbox", "Windows Sandbox", CheckState.Pass, "Đã bật.")
                 : new("sandbox", "Windows Sandbox", CheckState.Fail, home
                     ? "Windows Home không có Windows Sandbox nên không mở được tệp. Vẫn kiểm tra tệp, xem lịch sử và xuất báo cáo PDF được."
-                    : "Chưa bật. Bật tính năng Windows Sandbox trong Windows Features và bật ảo hóa trong BIOS, rồi khởi động lại. Chưa bật thì không mở được tệp."),
+                    : "Chưa xác nhận tính năng đã bật. Bật Windows Sandbox trong Windows Features và bật ảo hóa trong BIOS, rồi khởi động lại. Chưa bật thì không mở được tệp."),
 
             snapshot.DefenderFound
                 ? new("defender", "Microsoft Defender", CheckState.Pass, "Tìm thấy MpCmdRun.exe.")

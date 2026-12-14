@@ -35,14 +35,32 @@ public partial class MainForm : Form
         tabs.TabPages.Add(BuildSettingsTab());
         Controls.Add(tabs);
         Controls.Add(txtLog);
+        if (_environment.HasIssues)
+            AddEnvironmentBanner();
 
         Shown += async (_, _) => await StartMonitoringAsync();
-        Shown += (_, _) => ShowEnvironmentReport(onlyWhenIssues: true);
         FormClosing += (_, e) =>
         {
             if (StopDemo()) StopDeviceMonitoring();
             else e.Cancel = true;
         };
+    }
+
+    void AddEnvironmentBanner()
+    {
+        var issues = _environment.Items.Where(item => item.State != Core.CheckState.Pass);
+        var banner = new Label
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Padding = new Padding(10, 6, 10, 6),
+            BackColor = SystemColors.Info,
+            ForeColor = SystemColors.InfoText,
+            Text = string.Join(Environment.NewLine, issues.Select(item => $"{item.Title}. {item.Detail}"))
+        };
+        banner.MaximumSize = new Size(ClientSize.Width, 0);
+        ClientSizeChanged += (_, _) => banner.MaximumSize = new Size(ClientSize.Width, 0);
+        Controls.Add(banner);
     }
 
     // ---------------- UI ----------------
@@ -103,7 +121,7 @@ public partial class MainForm : Form
         };
 
         var btnEnv = new Button { Text = "Kiểm tra môi trường", Width = 200 };
-        btnEnv.Click += (_, _) => ShowEnvironmentReport(onlyWhenIssues: false);
+        btnEnv.Click += (_, _) => ShowEnvironmentReport();
 
         p.Controls.AddRange(new Control[]
         {

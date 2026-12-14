@@ -24,9 +24,9 @@ Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép ho�
 | Microsoft Defender | Cần để quét. Máy dùng antivirus khác hoặc đã gỡ Defender sẽ cho kết quả Không thể mở. |
 | Tài khoản thường | Không cần quyền Administrator. |
 
-Khi mở, ứng dụng tự kiểm tra các mục trên và báo mục nào chưa đạt. Có thể xem lại bằng nút **Kiểm tra môi trường** trong tab **Cài đặt**.
+Khi mở, ứng dụng hiện banner nếu có mục chưa đạt. Xem cả sáu nhóm kiểm tra qua **Cài đặt → Kiểm tra môi trường**.
 
-CI tạo gói `UsbGuard-win-x64.zip` (artifact của workflow Windows build and test). Giải nén toàn bộ vào một thư mục, giữ thư mục `Worker` cạnh `UsbGuard.exe`.
+CI tạo gói `UsbGuard-win-x64.zip` (artifact của workflow Windows build and test). Giải nén toàn bộ vào một thư mục, giữ thư mục `Worker` cạnh `UsbGuard.exe` rồi chạy `UsbGuard.exe` bằng tài khoản thường.
 
 ## Thử demo
 

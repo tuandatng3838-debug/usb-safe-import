@@ -1,3 +1,4 @@
+using System.Management;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
@@ -10,10 +11,10 @@ internal static class WindowsEnvironmentProbe
         Environment.OSVersion.Version,
         RuntimeInformation.OSArchitecture.ToString(),
         ReadEdition(),
-        SandboxLauncher.IsAvailable,
+        SandboxEnabled(),
         DefenderScanEngine.ScannerAvailable,
         WorkerFilesPresent(),
-        WorkerAppContainer.FindDotNetRoot() is not null,
+        WorkerRuntimeFound(),
         CanWrite(AppPaths.Root) && CanWrite(ViewsRoot()));
 
     static string? ReadEdition()
@@ -22,10 +23,42 @@ internal static class WindowsEnvironmentProbe
         return key?.GetValue("EditionID") as string;
     }
 
-    static bool WorkerFilesPresent() => WorkerAppContainer.RequiredFiles.All(name =>
-        File.Exists(Path.Combine(AppContext.BaseDirectory, "Worker", name)));
+    static bool SandboxEnabled()
+    {
+        if (!SandboxLauncher.IsAvailable)
+            return false;
 
-    // Cùng đường dẫn với MainForm.Demo.cs.
+        try
+        {
+            using var query = new ManagementObjectSearcher(
+                "SELECT InstallState FROM Win32_OptionalFeature WHERE Name = 'Containers-DisposableClientVM'");
+            using var features = query.Get();
+            foreach (ManagementObject feature in features)
+            {
+                using (feature)
+                    return feature["InstallState"] is 1u;
+            }
+            return false;
+        }
+        catch (ManagementException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+        catch (COMException) { return false; }
+    }
+
+    static bool WorkerFilesPresent()
+    {
+        string[] requiredFiles = ["UsbGuard.Worker.exe", "UsbGuard.Worker.dll",
+            "UsbGuard.Worker.deps.json", "UsbGuard.Worker.runtimeconfig.json",
+            "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll"];
+        return requiredFiles.All(name => File.Exists(Path.Combine(AppContext.BaseDirectory, "Worker", name)));
+    }
+
+    static bool WorkerRuntimeFound()
+    {
+        string runtime = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
+        return File.Exists(Path.Combine(runtime, "dotnet.exe"));
+    }
+
     internal static string ViewsRoot() => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "UsbSafeImportViews");
 

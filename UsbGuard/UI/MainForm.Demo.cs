@@ -328,7 +328,7 @@ public partial class MainForm
 
     async Task OpenDemoResultsAsync()
     {
-        if (_demoStore is null || _demoRun is null || _demoLease is not null ||
+        if (!_environment.SandboxReady || _demoStore is null || _demoRun is null || _demoLease is not null ||
             _demoOperation is not null || _demoSandboxCheck is not null) return;
         using var stop = new CancellationTokenSource();
         _demoSandboxCheck = stop;
@@ -551,9 +551,8 @@ public partial class MainForm
         return true;
     }
 
-    void ShowEnvironmentReport(bool onlyWhenIssues)
+    void ShowEnvironmentReport()
     {
-        if (onlyWhenIssues && !_environment.HasIssues) return;
         MessageBox.Show(this, _environment.ToText(), "Kiểm tra môi trường", MessageBoxButtons.OK,
             _environment.HasFailures ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
     }
