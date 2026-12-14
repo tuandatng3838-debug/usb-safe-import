@@ -47,7 +47,7 @@ public sealed class DemoRepository : IDisposable
                     time TEXT NOT NULL, file_count INTEGER NOT NULL, status TEXT NOT NULL, requested TEXT);
                 """);
             cmd.ExecuteNonQuery();
-            EnsureRunVersionColumn(db);
+            EnsureRunColumns(db);
             DemoAudit.Initialize(db);
             ReconcileDirectories(db);
         }
@@ -73,14 +73,15 @@ public sealed class DemoRepository : IDisposable
         return cmd;
     }
 
-    static void EnsureRunVersionColumn(SqliteConnection db)
+    static void EnsureRunColumns(SqliteConnection db)
     {
         using var txn = db.BeginTransaction(deferred: false);
-        using var check = Command(db, "SELECT 1 FROM pragma_table_info('demo_run') WHERE name='app_version'");
-        check.Transaction = txn;
-        if (check.ExecuteScalar() is null)
+        foreach (string name in new[] { "app_version", "source", "attachment", "device_decision" })
         {
-            using var migrate = Command(db, "ALTER TABLE demo_run ADD COLUMN app_version TEXT");
+            using var check = Command(db, "SELECT 1 FROM pragma_table_info('demo_run') WHERE name=$name", ("$name", name));
+            check.Transaction = txn;
+            if (check.ExecuteScalar() is not null) continue;
+            using var migrate = Command(db, $"ALTER TABLE demo_run ADD COLUMN {name} TEXT");
             migrate.Transaction = txn;
             migrate.ExecuteNonQuery();
         }
@@ -126,11 +127,17 @@ public sealed class DemoRepository : IDisposable
         using var txn = db.BeginTransaction(deferred: false);
         string id = run.Id.ToString("N");
         string time = DemoAudit.UtcNow();
-        using var session = Command(db, "INSERT INTO demo_run(id,time,app_version) VALUES ($id,$time,$version)",
-            ("$id", id), ("$time", time), ("$version", AppVersion));
+        string? source = run.Origin is { } origin ? origin.Simulated ? "simulation" : "windows" : null;
+        string? attachment = run.Origin?.AttachmentId?.ToString("N");
+        string? deviceDecision = run.Origin?.DeviceDecision?.ToString();
+        using var session = Command(db, """
+            INSERT INTO demo_run(id,time,app_version,source,attachment,device_decision)
+            VALUES ($id,$time,$version,$source,$attachment,$decision)
+            """, ("$id", id), ("$time", time), ("$version", AppVersion), ("$source", source),
+            ("$attachment", attachment), ("$decision", deviceDecision));
         session.Transaction = txn;
         session.ExecuteNonQuery();
-        DemoAudit.RecordRun(db, txn, id, time, AppVersion);
+        DemoAudit.RecordRun(db, txn, id, time, AppVersion, source, attachment, deviceDecision);
         foreach (var item in run.Results)
         {
             using var result = Command(db, "INSERT INTO demo_result VALUES ($id,$fixture,$input,$output,$reason)",
@@ -195,7 +202,16 @@ public sealed class DemoRepository : IDisposable
                 results[i] = result with { OutputHash = null, Reason = reason };
             }
         }
-        return new DemoRun(id, results);
+        using var session = Command(db, "SELECT source,attachment,device_decision FROM demo_run WHERE id=$id",
+            ("$id", id.ToString("N")));
+        session.Transaction = txn;
+        using var data = session.ExecuteReader();
+        DemoOrigin? origin = data.Read() && data.GetValue(0) is string source && source is "simulation" or "windows"
+            ? new DemoOrigin(source == "simulation",
+                Guid.TryParseExact(data.GetValue(1) as string, "N", out var attachment) ? attachment : null,
+                Enum.TryParse<DecisionReason>(data.GetValue(2) as string, out var decision) ? decision : null)
+            : null;
+        return new DemoRun(id, results, origin);
     }
 
     public DemoLease PrepareView(DemoRun expected)
@@ -325,7 +341,10 @@ public sealed class DemoRepository : IDisposable
                         WHEN v.requested IS NOT NULL THEN 'Đã yêu cầu mở'
                         ELSE 'Đang chờ xác nhận' END
                      FROM demo_view v WHERE v.run_id=r.id ORDER BY v.time DESC, v.rowid DESC LIMIT 1), '') END AS 'Windows Sandbox',
-                   r.app_version
+                   r.app_version,
+                   CASE r.source WHEN 'simulation' THEN 'USB mô phỏng'
+                        WHEN 'windows' THEN 'USB Windows' ELSE 'Lịch sử cũ' END AS 'Nguồn',
+                   r.attachment, r.device_decision
             FROM demo_run r JOIN demo_result d ON d.run_id=r.id
             """;
 
@@ -363,14 +382,14 @@ public sealed class DemoRepository : IDisposable
         using var cmd = Command(db, HistorySelect + "\nORDER BY r.time DESC,d.fixture LIMIT 1000");
         using var rows = cmd.ExecuteReader();
         var table = new DataTable();
-        foreach (string name in new[] { "Giờ UTC", "Phiên", "Tệp", "Kết quả",
-            "SHA-256 đầu vào", "SHA-256 đầu ra", "Windows Sandbox" })
+        foreach (string name in new[] { "Giờ UTC", "Nguồn", "Phiên", "Tệp", "Kết quả",
+            "SHA-256 đầu vào", "SHA-256 đầu ra", "Windows Sandbox", "Phiên gắn USB", "Quyết định thiết bị" })
             table.Columns.Add(name, typeof(string));
         while (rows.Read())
         {
             string name = DemoFixtures.Get((DemoFixtureId)rows.GetInt32(2)).Name;
-            table.Rows.Add(rows.GetString(0), rows.GetString(1), name, rows.GetString(3),
-                rows.GetValue(4), rows.GetValue(5), rows.GetString(6));
+            table.Rows.Add(rows.GetString(0), rows.GetString(8), rows.GetString(1), name, rows.GetString(3),
+                rows.GetValue(4), rows.GetValue(5), rows.GetString(6), rows.GetValue(9), rows.GetValue(10));
         }
         return table;
     }

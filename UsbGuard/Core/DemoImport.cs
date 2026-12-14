@@ -6,7 +6,9 @@ public sealed record DemoResult(DemoFixtureId FixtureId, string? InputHash, stri
     public bool CanOpen => OutputHash is not null;
 }
 
-public sealed record DemoRun(Guid Id, IReadOnlyList<DemoResult> Results);
+public sealed record DemoOrigin(bool Simulated, Guid? AttachmentId = null, DecisionReason? DeviceDecision = null);
+
+public sealed record DemoRun(Guid Id, IReadOnlyList<DemoResult> Results, DemoOrigin? Origin = null);
 
 public sealed class DemoImport(DemoRepository repository,
     Func<DemoFixture, byte[], CancellationToken, Task<byte[]>> runWorker, params IScanEngine[] scanEngines)
@@ -21,8 +23,10 @@ public sealed class DemoImport(DemoRepository repository,
         VirusTotalLookup? virusTotal, params IScanEngine[] scanEngines)
         : this(repository, runWorker, scanEngines) => this.virusTotal = virusTotal;
 
-    public async Task<DemoRun> RunAsync(IEnumerable<DemoFixtureId> selection, CancellationToken cancel)
+    public async Task<DemoRun> RunAsync(IEnumerable<DemoFixtureId> selection, CancellationToken cancel, DemoOrigin? origin = null)
     {
+        if (origin is { Simulated: false })
+            throw new ArgumentException("Tệp mẫu đi kèm phải được ghi là USB mô phỏng.", nameof(origin));
         var fixtures = selection.Distinct().Select(DemoFixtures.Get).ToArray();
         if (fixtures.Length == 0) throw new ArgumentException("Chọn ít nhất một tệp mẫu.", nameof(selection));
         var id = Guid.NewGuid();
@@ -36,7 +40,7 @@ public sealed class DemoImport(DemoRepository repository,
                 results.Add(await InspectAsync(fixture, staging, cancel).ConfigureAwait(false));
             }
             cancel.ThrowIfCancellationRequested();
-            var run = new DemoRun(id, results);
+            var run = new DemoRun(id, results, origin ?? new DemoOrigin(Simulated: true));
             repository.Commit(run);
             return run;
         }

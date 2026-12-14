@@ -65,6 +65,20 @@ public class DemoAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task SimulationSourcePersistsAndIsCoveredByTheAudit()
+    {
+        using (var repo = Open())
+            await Record(repo);
+
+        using var reopened = Open();
+        Assert.Equal("USB mô phỏng", Assert.Single(reopened.GetHistory().Rows.Cast<System.Data.DataRow>())["Nguồn"]);
+        Assert.True(reopened.VerifyAudit().Valid);
+
+        Execute("UPDATE demo_run SET source='windows'");
+        Assert.False(reopened.VerifyAudit().Valid);
+    }
+
+    [Fact]
     public async Task ReportReadsOnlySelectedRunAndIncludesItsStoredDecisions()
     {
         using var repo = Open();
@@ -163,6 +177,7 @@ public class DemoAuditTests : IDisposable
         {
             Assert.Equal("old result", Assert.Single(repo.Latest()!.Results).Reason);
             Assert.Equal(1, repo.GetHistory().Rows.Count);
+            Assert.Equal("Lịch sử cũ", repo.GetHistory().Rows[0]["Nguồn"]);
             Assert.Null(repo.ReadReport(repo.Latest()!.Id).AppVersion);
             Assert.True(repo.VerifyAudit().Valid);
             Assert.Equal("initialized,legacy-observed,legacy-observed", Operations());

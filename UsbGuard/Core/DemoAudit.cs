@@ -46,11 +46,17 @@ internal static class DemoAudit
         txn.Commit();
     }
 
-    public static void RecordRun(SqliteConnection db, SqliteTransaction txn, string id, string time, string? version) =>
-        Append(db, txn, "recorded", new(new("run", id), EncodeRun(time, version)), UtcNow());
+    public static void RecordRun(SqliteConnection db, SqliteTransaction txn, string id, string time, string? version,
+        string? source, string? attachment, string? decision) =>
+        Append(db, txn, "recorded", new(new("run", id), EncodeRun(time, version, source, attachment, decision)), UtcNow());
 
-    // Earlier runs contain only the timestamp in the audit chain.
-    static byte[] EncodeRun(string time, string? version) => version is null ? EncodeFields(time) : EncodeFields(time, version);
+    // Preserve the original encoding for runs written before source metadata was stored.
+    static byte[] EncodeRun(string time, string? version, string? source, string? attachment, string? decision)
+    {
+        if (source is not null || attachment is not null || decision is not null)
+            return EncodeFields(time, version, source, attachment, decision);
+        return version is null ? EncodeFields(time) : EncodeFields(time, version);
+    }
 
     public static void RecordDecision(SqliteConnection db, SqliteTransaction txn, string runId, DemoResult item)
     {
@@ -189,7 +195,7 @@ internal static class DemoAudit
     static List<Source> ReadSources(SqliteConnection db, SqliteTransaction txn)
     {
         using var cmd = Command(db, txn, """
-            SELECT 'run',id,time,app_version,NULL,NULL,NULL FROM demo_run
+            SELECT 'run',id,time,app_version,source,attachment,device_decision FROM demo_run
             UNION ALL
             SELECT 'decision',run_id || ':' || CAST(fixture AS TEXT),input_hash,output_hash,reason,NULL,NULL FROM demo_result
             UNION ALL
@@ -202,7 +208,8 @@ internal static class DemoAudit
             var key = new SourceKey(rows.GetString(0), rows.GetString(1));
             byte[] data = key.Entity switch
             {
-                "run" => EncodeRun(rows.GetString(2), ReadNullable(rows, 3)),
+                "run" => EncodeRun(rows.GetString(2), ReadNullable(rows, 3), ReadNullable(rows, 4),
+                    ReadNullable(rows, 5), ReadNullable(rows, 6)),
                 "decision" => EncodeFields(ReadNullable(rows, 2), ReadNullable(rows, 3), rows.GetString(4)),
                 _ => EncodeFields(rows.GetString(2), rows.GetString(3), rows.GetString(4), rows.GetString(5), ReadNullable(rows, 6))
             };
