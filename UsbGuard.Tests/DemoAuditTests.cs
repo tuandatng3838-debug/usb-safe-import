@@ -53,6 +53,18 @@ public class DemoAuditTests : IDisposable
     }
 
     [Fact]
+    public async Task EditedPngDecisionCannotBeSharedWithSandbox()
+    {
+        using var repo = Open();
+        var run = await Record(repo);
+        Execute("UPDATE demo_result SET reason='tampered'");
+
+        Assert.Throws<InvalidDataException>(() => repo.PrepareView(run));
+        Assert.Null(repo.ActiveLeaseId());
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "demo", "views")));
+    }
+
+    [Fact]
     public async Task ReportReadsOnlySelectedRunAndIncludesItsStoredDecisions()
     {
         using var repo = Open();

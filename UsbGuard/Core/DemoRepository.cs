@@ -159,6 +159,11 @@ public sealed class DemoRepository : IDisposable
     DemoRun ReadRun(SqliteConnection db, Guid id)
     {
         using var txn = db.BeginTransaction(deferred: true);
+        return ReadRun(db, txn, id);
+    }
+
+    DemoRun ReadRun(SqliteConnection db, SqliteTransaction txn, Guid id, bool auditVerified = false)
+    {
         using var cmd = Command(db, "SELECT fixture,input_hash,output_hash,reason FROM demo_result WHERE run_id=$id ORDER BY fixture",
             ("$id", id.ToString("N")));
         cmd.Transaction = txn;
@@ -169,8 +174,9 @@ public sealed class DemoRepository : IDisposable
                 results.Add(new DemoResult((DemoFixtureId)rows.GetInt32(0), rows.IsDBNull(1) ? null : rows.GetString(1),
                     rows.IsDBNull(2) ? null : rows.GetString(2), rows.GetString(3)));
         }
-        bool documentsAudited = results.Any(item => item.CanOpen && DemoFixtures.Get(item.FixtureId).UsesRecordedHash) &&
-            DemoAudit.VerifySnapshot(db, txn).Valid;
+        bool documentsAudited = auditVerified ||
+            (results.Any(item => item.CanOpen && DemoFixtures.Get(item.FixtureId).UsesRecordedHash) &&
+                DemoAudit.VerifySnapshot(db, txn).Valid);
         for (int i = 0; i < results.Count; i++)
         {
             var result = results[i];
@@ -195,11 +201,14 @@ public sealed class DemoRepository : IDisposable
     public DemoLease PrepareView(DemoRun expected)
     {
         using var db = Open();
-        if (ActiveLeaseId(db) is not null)
+        using var txn = db.BeginTransaction(deferred: false);
+        if (ActiveLeaseId(db, txn) is not null)
             throw new InvalidOperationException("Đóng phiên Windows Sandbox trước khi mở nhóm khác.");
+        if (!DemoAudit.VerifySnapshot(db, txn).Valid)
+            throw new InvalidDataException("Nhật ký không khớp, không thể chia sẻ tệp với Windows Sandbox.");
         var displayed = expected.Results.Where(item => item.CanOpen)
             .Select(item => (item.FixtureId, item.OutputHash)).ToHashSet();
-        var eligible = ReadRun(db, expected.Id).Results.Where(item => item.CanOpen).ToArray();
+        var eligible = ReadRun(db, txn, expected.Id, auditVerified: true).Results.Where(item => item.CanOpen).ToArray();
         if (eligible.Length == 0 || !displayed.SetEquals(eligible.Select(item => (item.FixtureId, item.OutputHash))))
             throw new InvalidDataException("Nhóm tệp đủ điều kiện đã thay đổi. Tải lại kết quả.");
 
@@ -220,9 +229,6 @@ public sealed class DemoRepository : IDisposable
             }
             if (Directory.EnumerateFileSystemEntries(share).Count() != eligible.Length)
                 throw new InvalidDataException("Thư mục chia sẻ không khớp nhóm tệp đã chọn.");
-            using var txn = db.BeginTransaction(deferred: false);
-            if (ActiveLeaseId(db, txn) is not null)
-                throw new InvalidOperationException("Đóng phiên Windows Sandbox trước khi mở nhóm khác.");
             using var cmd = Command(db, """
                 INSERT INTO demo_view(id,run_id,time,file_count,status) VALUES ($id,$run,$time,$count,'Prepared')
                 """,
