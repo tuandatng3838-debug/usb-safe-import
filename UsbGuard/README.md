@@ -14,6 +14,20 @@ dotnet run --project UsbGuard/UsbGuard.csproj -c Release --no-build
 
 Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép hoặc phát hành bản build. Windows Sandbox cần khả dụng trên máy demo để dùng nút mở.
 
+## Yêu cầu máy demo
+
+| Yêu cầu | Ghi chú |
+| --- | --- |
+| Windows 10 bản 2004 (build 19041) trở lên, x64 | Chưa kiểm chứng trên ARM64. |
+| .NET 8 Desktop Runtime x64 | Cần cho cả ứng dụng và Worker. Bản đóng gói hiện chưa kèm runtime. |
+| Windows Sandbox | Chỉ có trên Windows Pro, Enterprise, Education. Bật bằng Windows Features và bật ảo hóa trong BIOS. Không có Sandbox thì nút mở tệp bị khóa, còn kiểm tra tệp, lịch sử và báo cáo PDF vẫn dùng được. |
+| Microsoft Defender | Cần để quét. Máy dùng antivirus khác hoặc đã gỡ Defender sẽ cho kết quả Không thể mở. |
+| Tài khoản thường | Không cần quyền Administrator. |
+
+Khi mở, ứng dụng tự kiểm tra các mục trên và báo mục nào chưa đạt. Có thể xem lại bằng nút **Kiểm tra môi trường** trong tab **Cài đặt**.
+
+CI tạo gói `UsbGuard-win-x64.zip` (artifact của workflow Windows build and test). Giải nén toàn bộ vào một thư mục, giữ thư mục `Worker` cạnh `UsbGuard.exe`.
+
 ## Thử demo
 
 PNG mẫu phải qua engine quy tắc và Microsoft Defender trước khi Worker xử lý. Ứng dụng yêu cầu Defender xác nhận đúng bản sao quét. Khi Defender thiếu quyền, hết thời gian hoặc không trả xác nhận đọc được, tệp sẽ có trạng thái **Không thể mở** và lý do được lưu trong **Lịch sử demo**. Phản hồi quét bằng tiếng Anh đã được kiểm chứng trên Windows 11 Enterprise.

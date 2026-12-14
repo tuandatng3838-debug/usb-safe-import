@@ -12,6 +12,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
     <Compile Include="../UsbGuard/Core/AttachmentSessions.cs" Link="Core/AttachmentSessions.cs" />
+    <Compile Include="../UsbGuard/Core/EnvironmentCheck.cs" Link="Core/EnvironmentCheck.cs" />
     <Compile Include="../UsbGuard/Core/DevicePolicy.cs" Link="Core/DevicePolicy.cs" />
     <Compile Include="../UsbGuard/Core/DeviceTrustStore.cs" Link="Core/DeviceTrustStore.cs" />
     <Compile Include="../UsbGuard/Core/IUsbDeviceSource.cs" Link="Core/IUsbDeviceSource.cs" />

@@ -13,6 +13,9 @@ public sealed class DefenderScanEngine : IScanEngine
 
     public string Name => "microsoft-defender/v1";
 
+    /// <summary>Có tìm thấy MpCmdRun.exe trên máy này hay không.</summary>
+    public static bool ScannerAvailable => FindScanner() is not null;
+
     public async Task<ScanOutcome> ScanAsync(ScanInput input, CancellationToken cancel)
     {
         cancel.ThrowIfCancellationRequested();

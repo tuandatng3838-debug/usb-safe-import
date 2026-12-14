@@ -27,6 +27,7 @@ public partial class MainForm
     readonly Button _demoCheck = new() { Text = "Kiểm tra tệp", AutoSize = true };
     readonly Button _demoCancelButton = new() { Text = "Hủy", AutoSize = true };
     readonly Button _demoOpen = new() { Text = "Mở 0 tệp", AutoSize = true };
+    readonly EnvironmentReport _environment = EnvironmentCheck.Evaluate(WindowsEnvironmentProbe.Capture());
     readonly Button _demoCloseLease = new() { Text = "Xác nhận Sandbox đã đóng", AutoSize = true };
     readonly Button _demoChooseAgain = new() { Text = "Chọn tệp khác", AutoSize = true };
     readonly CheckedListBox _demoFiles = new() { Dock = DockStyle.Fill, CheckOnClick = true, AccessibleName = "Tệp có thể chọn" };
@@ -241,8 +242,8 @@ public partial class MainForm
         _demoFiles.Enabled = ready;
         _demoCheck.Enabled = ready && _demoFiles.CheckedIndices.Count > 0;
         _demoCancelButton.Enabled = !_closingDemo;
-        _demoOpen.Text = $"Mở {count} tệp";
-        _demoOpen.Enabled = ready && count > 0 && _demoLease is null;
+        _demoOpen.Text = _environment.SandboxReady ? $"Mở {count} tệp" : "Không mở được: thiếu Windows Sandbox";
+        _demoOpen.Enabled = _environment.SandboxReady && ready && count > 0 && _demoLease is null;
         _demoCloseLease.Visible = _demoLease is not null;
         _demoCloseLease.Enabled = ready;
         _demoChooseAgain.Enabled = ready;
@@ -548,5 +549,12 @@ public partial class MainForm
         }
         _demoStore?.Dispose();
         return true;
+    }
+
+    void ShowEnvironmentReport(bool onlyWhenIssues)
+    {
+        if (onlyWhenIssues && !_environment.HasIssues) return;
+        MessageBox.Show(this, _environment.ToText(), "Kiểm tra môi trường", MessageBoxButtons.OK,
+            _environment.HasFailures ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
     }
 }

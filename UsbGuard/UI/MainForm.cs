@@ -37,6 +37,7 @@ public partial class MainForm : Form
         Controls.Add(txtLog);
 
         Shown += async (_, _) => await StartMonitoringAsync();
+        Shown += (_, _) => ShowEnvironmentReport(onlyWhenIssues: true);
         FormClosing += (_, e) =>
         {
             if (StopDemo()) StopDeviceMonitoring();
@@ -101,9 +102,12 @@ public partial class MainForm : Form
             Log(vtEnabled.Checked ? "Đã bật tra cứu VirusTotal." : "Đã tắt tra cứu VirusTotal.");
         };
 
+        var btnEnv = new Button { Text = "Kiểm tra môi trường", Width = 200 };
+        btnEnv.Click += (_, _) => ShowEnvironmentReport(onlyWhenIssues: false);
+
         p.Controls.AddRange(new Control[]
         {
-            policyStatus, new Label { Text = "Xác thực (Lớp 0):", AutoSize = true, Padding = new Padding(0, 12, 0, 0) },
+            policyStatus, btnEnv, new Label { Text = "Xác thực (Lớp 0):", AutoSize = true, Padding = new Padding(0, 12, 0, 0) },
             cmbAuth, btnPwd, new Label { Text = "VirusTotal (tuỳ chọn):", AutoSize = true, Padding = new Padding(0, 12, 0, 0) },
             vtEnabled, vtInfo, txtVt, btnVt
         });
