@@ -19,14 +19,14 @@ Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép ho�
 | Yêu cầu | Ghi chú |
 | --- | --- |
 | Windows 10 bản 2004 (build 19041) trở lên, x64 | Chưa kiểm chứng trên ARM64. |
-| .NET 8 Desktop Runtime x64 | Cần cho cả ứng dụng và Worker. Bản đóng gói hiện chưa kèm runtime. |
+| .NET 8 Desktop Runtime x64 | Đã kèm sẵn trong ZIP self-contained cho cả ứng dụng và Worker. ZIP `UsbGuard-win-x64.zip` yêu cầu cài runtime riêng. |
 | Windows Sandbox | Chỉ có trên Windows Pro, Enterprise, Education. Bật bằng Windows Features và bật ảo hóa trong BIOS. Không có Sandbox thì nút mở tệp bị khóa, còn kiểm tra tệp, lịch sử và báo cáo PDF vẫn dùng được. |
 | Microsoft Defender | Cần để quét. Máy dùng antivirus khác hoặc đã gỡ Defender sẽ cho kết quả Không thể mở. |
 | Tài khoản thường | Không cần quyền Administrator. |
 
 Khi mở, ứng dụng hiện banner nếu có mục chưa đạt. Xem cả sáu nhóm kiểm tra qua **Cài đặt → Kiểm tra môi trường**.
 
-CI tạo gói `UsbGuard-win-x64.zip` (artifact của workflow Windows build and test). Giải nén toàn bộ vào một thư mục, giữ thư mục `Worker` cạnh `UsbGuard.exe` rồi chạy `UsbGuard.exe` bằng tài khoản thường.
+Dùng gói `UsbGuard-win-x64-self-contained.zip` từ CI trên Windows Home hoặc Pro x64. Giải nén toàn bộ vào một thư mục, giữ thư mục `Worker` cạnh `UsbGuard.exe` rồi chạy `UsbGuard.exe` bằng tài khoản thường. [Tải và chạy bản demo](../README.md#tải-và-chạy-bản-demo)
 
 ## Thử demo
 

@@ -13,8 +13,8 @@ internal static class WindowsEnvironmentProbe
         ReadEdition(),
         SandboxEnabled(),
         DefenderScanEngine.ScannerAvailable,
-        WorkerFilesPresent(),
-        WorkerRuntimeFound(),
+        WorkerPackage.FilesPresent(),
+        WorkerPackage.HasRuntime,
         CanWrite(AppPaths.Root) && CanWrite(ViewsRoot()));
 
     static string? ReadEdition()
@@ -43,20 +43,6 @@ internal static class WindowsEnvironmentProbe
         catch (ManagementException) { return false; }
         catch (UnauthorizedAccessException) { return false; }
         catch (COMException) { return false; }
-    }
-
-    static bool WorkerFilesPresent()
-    {
-        string[] requiredFiles = ["UsbGuard.Worker.exe", "UsbGuard.Worker.dll",
-            "UsbGuard.Worker.deps.json", "UsbGuard.Worker.runtimeconfig.json",
-            "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll"];
-        return requiredFiles.All(name => File.Exists(Path.Combine(AppContext.BaseDirectory, "Worker", name)));
-    }
-
-    static bool WorkerRuntimeFound()
-    {
-        string runtime = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
-        return File.Exists(Path.Combine(runtime, "dotnet.exe"));
     }
 
     internal static string ViewsRoot() => Path.Combine(

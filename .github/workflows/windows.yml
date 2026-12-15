@@ -53,3 +53,15 @@ jobs:
           name: UsbGuard-win-x64
           path: UsbGuard-win-x64.zip
           if-no-files-found: error
+      - name: Publish self-contained win-x64 demo
+        shell: pwsh
+        run: ./tools/Publish-PortableDemo.ps1 -OutputDirectory publish-self-contained
+      - name: Zip self-contained demo
+        shell: pwsh
+        run: Compress-Archive -Path publish-self-contained/* -DestinationPath UsbGuard-win-x64-self-contained.zip
+      - name: Upload self-contained demo
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: UsbGuard-win-x64-self-contained
+          path: UsbGuard-win-x64-self-contained.zip
+          if-no-files-found: error

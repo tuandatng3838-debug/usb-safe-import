@@ -12,7 +12,6 @@ internal sealed class WorkerAppContainer : IDisposable
 {
     internal const string SentinelName = "outside-sentinel.txt";
     internal const string SentinelText = "UsbGuard AppContainer isolation probe";
-    const string WorkerName = "UsbGuard.Worker.exe";
     readonly string profile = "UsbGuard.Worker." + Guid.NewGuid().ToString("N");
     readonly IntPtr sid;
     readonly DirectoryInfo root;
@@ -36,12 +35,10 @@ internal sealed class WorkerAppContainer : IDisposable
             code = root.CreateSubdirectory("Code");
             Allow(root, identity, FileSystemRights.Traverse, InheritanceFlags.None);
             Allow(code, identity, FileSystemRights.ReadAndExecute, InheritanceFlags.ObjectInherit | InheritanceFlags.ContainerInherit);
-            foreach (string name in new[] { WorkerName, "UsbGuard.Worker.dll",
-                "UsbGuard.Worker.deps.json", "UsbGuard.Worker.runtimeconfig.json",
-                "Microsoft.Windows.SDK.NET.dll", "WinRT.Runtime.dll" })
+            foreach (string path in WorkerPackage.GetFiles())
             {
-                using var source = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "Worker", name));
-                using var destination = new FileStream(Path.Combine(code.FullName, name), FileMode.CreateNew, FileAccess.Write);
+                using var source = File.OpenRead(path);
+                using var destination = new FileStream(Path.Combine(code.FullName, Path.GetFileName(path)), FileMode.CreateNew, FileAccess.Write);
                 source.CopyTo(destination);
             }
             if (probe)
@@ -58,7 +55,7 @@ internal sealed class WorkerAppContainer : IDisposable
     }
 
     string SentinelPath => Path.Combine(root.FullName, SentinelName);
-    internal string ExecutablePath => Path.Combine(code.FullName, WorkerName);
+    internal string ExecutablePath => Path.Combine(code.FullName, WorkerPackage.ExecutableName);
 
     public void VerifyHostCanReadSentinel()
     {
@@ -239,7 +236,6 @@ internal sealed class WorkerAppContainer : IDisposable
     internal IReadOnlyDictionary<string, string> WorkerEnvironment()
     {
         string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        string runtime = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", ".."));
         string temp = Path.Combine(profileLocalAppData, "Temp");
         var entries = new SortedDictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -250,7 +246,7 @@ internal sealed class WorkerAppContainer : IDisposable
             ["TMP"] = temp,
             ["WINDIR"] = windows
         };
-        if (File.Exists(Path.Combine(runtime, "dotnet.exe")))
+        if (WorkerPackage.SharedRuntimeRoot is { } runtime)
             entries["DOTNET_ROOT"] = runtime;
         return entries;
     }

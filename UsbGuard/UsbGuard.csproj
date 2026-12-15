@@ -27,7 +27,8 @@
   <Target Name="CopyDemoWorker" AfterTargets="Build" DependsOnTargets="CollectDemoWorkerFiles">
     <Copy SourceFiles="@(_DemoWorkerFiles)" DestinationFolder="$(TargetDir)Worker" SkipUnchangedFiles="true" />
   </Target>
-  <Target Name="PublishDemoWorker" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CollectDemoWorkerFiles">
+  <Target Name="PublishDemoWorker" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CollectDemoWorkerFiles"
+          Condition="'$(SelfContained)' != 'true'">
     <ItemGroup>
       <ResolvedFileToPublish Include="@(_DemoWorkerFiles)">
         <RelativePath>Worker/%(Filename)%(Extension)</RelativePath>
