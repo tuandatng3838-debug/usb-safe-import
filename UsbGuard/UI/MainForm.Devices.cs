@@ -5,9 +5,10 @@ namespace UsbGuard.UI;
 
 public partial class MainForm
 {
-    readonly UsbMonitor _monitor = new();
+    readonly IUsbDeviceSource _deviceSource;
     readonly AttachmentSessions _sessions = new();
     readonly ConcurrentQueue<string?> _volumeChanges = new();
+    readonly ConcurrentDictionary<string, long> _rootRevisions = new(StringComparer.OrdinalIgnoreCase);
     readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 800 };
     readonly ListView _devices = MakeList("Ổ USB", "Thiết bị", "Quyết định của ứng dụng", "Trạng thái Windows");
     readonly Button _allowOnce = new() { Text = "Chỉ dùng lần này", AutoSize = true };
@@ -18,6 +19,7 @@ public partial class MainForm
     readonly TextBox _pnpInstance = new() { ReadOnly = true, Dock = DockStyle.Fill, AccessibleName = "Mã thiết bị PnP" };
     readonly DeviceTrustStore _deviceTrust;
     long _volumeRevision;
+    long _unknownRootRevision;
     bool _refreshingDevices;
     bool _refreshAgain;
     bool _hasDeviceInventory;
@@ -25,7 +27,14 @@ public partial class MainForm
     bool _approvalInProgress;
     bool _deviceMonitoringClosed;
 
-    sealed record DeviceRow(DeviceSnapshot Device, string Name, uint? ConfigurationError = null);
+    sealed record DeviceRow(DeviceSnapshot Device, string Name, uint? ConfigurationError = null, long? Capacity = null)
+    {
+        public override string ToString()
+        {
+            string name = Device.VolumeRoot is { } root ? $"{Name} ({root.TrimEnd('\\')})" : Name;
+            return Capacity is long size ? $"{name} · {size / 1_000_000_000d:0.##} GB" : name;
+        }
+    }
     enum ApprovalChange { AllowOnce, Remember, Forget }
 
     TabPage BuildDevicesTab()
@@ -72,11 +81,11 @@ public partial class MainForm
 
     async Task StartMonitoringAsync()
     {
-        _monitor.VolumeChanged += OnVolumeChanged;
-        _monitor.DevicesChanged += QueueDeviceRefresh;
+        _deviceSource.VolumeChanged += OnVolumeChanged;
+        _deviceSource.DevicesChanged += QueueDeviceRefresh;
         try
         {
-            _monitor.Start();
+            _deviceSource.Start();
             Log("Đang theo dõi USB.");
         }
         catch (Exception ex)
@@ -90,17 +99,22 @@ public partial class MainForm
     {
         _deviceMonitoringClosed = true;
         _refreshTimer.Dispose();
-        _monitor.VolumeChanged -= OnVolumeChanged;
-        _monitor.DevicesChanged -= QueueDeviceRefresh;
-        _monitor.Dispose();
+        _deviceSource.VolumeChanged -= OnVolumeChanged;
+        _deviceSource.DevicesChanged -= QueueDeviceRefresh;
+        _deviceSource.Dispose();
     }
 
     void OnVolumeChanged(string? root)
     {
+        if (root is null) Interlocked.Increment(ref _unknownRootRevision);
+        else _rootRevisions.AddOrUpdate(root.TrimEnd('\\'), 1, static (_, previous) => previous + 1);
         _volumeChanges.Enqueue(root);
         Interlocked.Increment(ref _volumeRevision);
         QueueDeviceRefresh();
     }
+
+    (long Unknown, long Root) VolumeRevision(string root) =>
+        (Interlocked.Read(ref _unknownRootRevision), _rootRevisions.GetValueOrDefault(root.TrimEnd('\\')));
 
     void QueueDeviceRefresh()
     {
@@ -124,6 +138,7 @@ public partial class MainForm
         while (_volumeChanges.TryDequeue(out string? root))
         {
             _sessions.Invalidate(root);
+            InvalidateDemoWindowsVolume(root);
             foreach (ListViewItem item in _devices.Items.Cast<ListViewItem>().ToArray())
             {
                 if (item.Tag is DeviceRow { Device.VolumeRoot: string mountedRoot } &&
@@ -152,7 +167,7 @@ public partial class MainForm
                 _refreshAgain = false;
                 long revision = Interlocked.Read(ref _volumeRevision);
                 ApplyVolumeChanges();
-                var inventory = await Task.Run(UsbMonitor.Enumerate);
+                var inventory = await Task.Run(_deviceSource.Enumerate);
                 if (_deviceMonitoringClosed) return;
                 if (ApplyVolumeChanges() || revision != Interlocked.Read(ref _volumeRevision))
                 {
@@ -164,7 +179,7 @@ public partial class MainForm
                     .ToDictionary(volume => volume.VolumeRoot!, StringComparer.OrdinalIgnoreCase);
                 var mounted = inventory.Drives.Select(drive =>
                     new DeviceRow(volumes[drive.Device.VolumeRoot!], string.IsNullOrWhiteSpace(drive.Label)
-                        ? drive.Model : $"{drive.Label} ({drive.Model})"));
+                        ? drive.Model : $"{drive.Label} ({drive.Model})", Capacity: drive.Capacity));
                 var unmounted = inventory.NodesWithoutVolume.Select(node =>
                     new DeviceRow(new DeviceSnapshot(Guid.Empty, node.PnpInstanceId, null, null, null, null, false),
                         node.Name, node.ConfigurationError));
@@ -176,6 +191,7 @@ public partial class MainForm
         {
             if (_deviceMonitoringClosed) return;
             _sessions.Invalidate(null);
+            InvalidateDemoWindowsVolume(null);
             RenderDevices([]);
             _deviceHint.Text = "Không đọc được danh sách thiết bị Windows. Chọn Dò lại.";
             Log("Không đọc được danh sách thiết bị Windows. " + ex.Message);
@@ -192,13 +208,14 @@ public partial class MainForm
 
     void RenderDevices(IEnumerable<DeviceRow> rows)
     {
+        var current = rows.ToArray();
         var selected = SelectedAttachment;
         _rebuildingDevices = true;
         _devices.BeginUpdate();
         try
         {
             _devices.Items.Clear();
-            foreach (var row in rows)
+            foreach (var row in current)
             {
                 var device = row.Device;
                 var item = new ListViewItem(new[] { device.VolumeRoot ?? "—", row.Name,
@@ -214,6 +231,7 @@ public partial class MainForm
             _devices.EndUpdate();
             _rebuildingDevices = false;
         }
+        RefreshDemoDevices(current);
         UpdateDeviceControls();
     }
 
@@ -225,7 +243,7 @@ public partial class MainForm
     {
         DecisionReason.Remembered => "USB quen — được phép nhập",
         DecisionReason.AllowedOnce => "Được phép nhập một lần",
-        DecisionReason.UnknownDevice => "USB lạ — cần xác nhận",
+        DecisionReason.UnknownDevice => "USB lạ — ứng dụng chưa cho nhập",
         _ => "Chưa thể nhập"
     };
 
@@ -233,7 +251,7 @@ public partial class MainForm
     {
         if (row.Device.VolumeReadable) return "Windows đã cung cấp ổ có thể đọc";
         string status = row.Device.VolumeRoot is null
-            ? "Windows chưa cung cấp ổ có thể đọc"
+            ? "Windows chưa cấp ổ đọc được"
             : "Ứng dụng chưa mở được ổ để đọc";
         return row.ConfigurationError is > 0 ? $"{status} (PnP {row.ConfigurationError})" : status;
     }
@@ -241,7 +259,7 @@ public partial class MainForm
     void UpdateDeviceControls()
     {
         var row = SelectedRow;
-        bool canApprove = !_approvalInProgress && row?.Device.VolumeReadable == true;
+        bool canApprove = !_approvalInProgress && _deviceSource.CanObserveVolumeChanges && row?.Device.VolumeReadable == true;
         var decision = row is null ? null : GetDeviceDecision(row.Device);
         _allowOnce.Enabled = canApprove && decision?.Reason == DecisionReason.UnknownDevice;
         _remember.Enabled = canApprove && row?.Device.IdentityKey is not null &&
@@ -256,6 +274,7 @@ public partial class MainForm
             null => "Chọn một thiết bị USB.",
             { Device.VolumeReadable: false } =>
                 "Chính sách Windows chưa được xác minh. Gửi mã PnP cho quản trị viên kiểm tra rồi chọn Dò lại.",
+            _ when !_deviceSource.CanObserveVolumeChanges => "Không theo dõi được cắm/rút USB. Khởi động lại ứng dụng để thử lại.",
             { Device.IdentityKey: null } => "USB thiếu định danh ổn định. Có thể cho nhập một lần.",
             _ => WindowsStatusText(row)
         };
@@ -266,6 +285,7 @@ public partial class MainForm
         foreach (ListViewItem item in _devices.Items)
             item.SubItems[2].Text = AppDecisionText(GetDeviceDecision(((DeviceRow)item.Tag!).Device));
         UpdateDeviceControls();
+        UpdateDemoButtons();
     }
 
     async Task ChangeApprovalAsync(ApprovalChange change)
@@ -309,16 +329,23 @@ public partial class MainForm
 
     async Task<DeviceSnapshot?> RevalidateSelectedVolumeAsync(Guid session)
     {
-        long revision = Interlocked.Read(ref _volumeRevision);
+        if (SelectedAttachment is not { } selected || selected.SessionId != session) return null;
+        var device = await RevalidateVolumeAsync(selected);
+        return SelectedAttachment?.SessionId == session ? device : null;
+    }
+
+    async Task<DeviceSnapshot?> RevalidateVolumeAsync(DeviceSnapshot device)
+    {
         ApplyVolumeChanges();
-        if (SelectedAttachment is not { VolumeRoot: string root, VolumeReadable: true } device ||
-            device.SessionId != session)
+        if (!_deviceSource.CanObserveVolumeChanges ||
+            device is not { VolumeRoot: string root, VolumeReadable: true } || !_sessions.IsReadable(device.SessionId))
             return null;
 
-        UsbDriveInfo? observed = await Task.Run(() => UsbMonitor.GetDriveInfo(root));
+        var revision = VolumeRevision(root);
+        UsbDriveInfo? observed = await Task.Run(() => _deviceSource.GetDriveInfo(root));
         if (_deviceMonitoringClosed) return null;
         ApplyVolumeChanges();
-        if (SelectedAttachment?.SessionId != session || revision != Interlocked.Read(ref _volumeRevision))
+        if (!_deviceSource.CanObserveVolumeChanges || !_sessions.IsReadable(device.SessionId) || revision != VolumeRevision(root))
             return null;
         if (observed is not null && AttachmentSessions.Matches(device, observed.Device)) return device;
 
@@ -333,10 +360,8 @@ public partial class MainForm
     {
         var device = await RevalidateSelectedVolumeAsync(session);
         if (device is null) return null;
-        var decision = GetDeviceDecision(device);
-        if (decision.Action != ImportAction.Allow) return null;
-        if (decision.Reason == DecisionReason.AllowedOnce)
-            _sessions.ConsumeAllowance(device.SessionId);
+        if (_sessions.BeginImport(device.SessionId, _deviceTrust.IsRemembered(device), _deviceSource.CanObserveVolumeChanges) is null)
+            return null;
         UpdateApprovalLabels();
         return device;
     }

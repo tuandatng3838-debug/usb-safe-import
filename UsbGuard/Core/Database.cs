@@ -46,6 +46,20 @@ public class Database
         Exec("INSERT INTO settings(key,value) VALUES($k,$v) ON CONFLICT(key) DO UPDATE SET value=$v",
             ("$k", key), ("$v", value));
 
+    internal (string? Mode, string? ApiKey) GetVirusTotalSettings()
+    {
+        using var connection = new SqliteConnection(_cs);
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT (SELECT value FROM settings WHERE key='vt_enabled'), (SELECT value FROM settings WHERE key='vt_key')";
+        using var row = command.ExecuteReader();
+        return row.Read() ? (row.IsDBNull(0) ? null : row.GetString(0), row.IsDBNull(1) ? null : row.GetString(1)) : default;
+    }
+
+    internal void SetVirusTotalSettings(bool enabled, string apiKey) =>
+        Exec("INSERT INTO settings(key,value) VALUES ('vt_enabled',$mode),('vt_key',$key) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            ("$mode", enabled ? "on" : "off"), ("$key", apiKey));
+
     public long UpsertDevice(string model, string serial)
     {
         Exec("INSERT OR IGNORE INTO devices(model,serial,first_seen) VALUES($m,$s,$t)",

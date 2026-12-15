@@ -30,13 +30,13 @@ public static class SandboxLauncher
         return SandboxSessionState.NoRunning;
     }
 
-    public static string BuildConfiguration(string cleanFolder, IReadOnlyList<DemoFixtureId> pictures)
+    public static string BuildConfiguration(string cleanFolder, IReadOnlyList<DemoFixtureId> fixtures)
     {
-        if (pictures.Count is < 1 or > 2 || pictures.Count != pictures.Distinct().Count() ||
-            pictures.Any(id => id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare)))
-            throw new InvalidDataException("Nhóm ảnh mở trong Windows Sandbox không hợp lệ.");
+        if (fixtures.Count is < 1 or > 6 || fixtures.Count != fixtures.Distinct().Count() ||
+            fixtures.Any(id => id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare or DemoFixtureId.RasterPdf or DemoFixtureId.PlainDocx or DemoFixtureId.ValuesXlsx or DemoFixtureId.TextPptx)))
+            throw new InvalidDataException("Nhóm tệp mở trong Windows Sandbox không hợp lệ.");
         string host = SecurityElement.Escape(Path.GetFullPath(cleanFolder));
-        string list = string.Join(", ", pictures.Select(id => $"'{GuestFolder}\\{DemoFixtures.Get(id).Name}'"));
+        string list = string.Join(", ", fixtures.Select(id => $"'{GuestFolder}\\{DemoFixtures.Get(id).Name}'"));
         string script = $$"""
             Add-Type -AssemblyName System.Windows.Forms
             Add-Type -AssemblyName System.Drawing
@@ -52,6 +52,62 @@ public static class SandboxLauncher
                 foreach ($path in @({{list}})) {
                     $page = New-Object System.Windows.Forms.TabPage
                     $page.Text = [System.IO.Path]::GetFileName($path)
+                    $extension = [System.IO.Path]::GetExtension($path)
+                    if ($extension -eq '.docx') {
+                        $preview = New-Object System.Windows.Forms.TextBox
+                        $preview.Dock = 'Fill'
+                        $preview.Multiline = $true
+                        $preview.ReadOnly = $true
+                        $preview.ScrollBars = 'Vertical'
+                        $preview.AccessibleName = 'Rebuilt DOCX text'
+                        try {
+                            Add-Type -AssemblyName System.IO.Compression.FileSystem
+                            if ([System.IO.FileInfo]::new($path).Length -gt {{DemoOfficePackage.MaxBytes}}) { throw 'DOCX too large' }
+                            $zip = [System.IO.Compression.ZipFile]::OpenRead($path)
+                            try {
+                                $part = $zip.GetEntry('{{DemoDocxText.DocumentPath}}')
+                                if ($null -eq $part -or $part.Length -gt {{DemoOfficePackage.MaxBytes}}) { throw 'Invalid document part' }
+                                $settings = New-Object System.Xml.XmlReaderSettings
+                                $settings.DtdProcessing = 'Prohibit'
+                                $settings.XmlResolver = $null
+                                $settings.MaxCharactersInDocument = {{DemoOfficePackage.MaxBytes}}
+                                $settings.CloseInput = $true
+                                $reader = [System.Xml.XmlReader]::Create($part.Open(), $settings)
+                                try {
+                                    $document = New-Object System.Xml.XmlDocument
+                                    $document.XmlResolver = $null
+                                    $document.Load($reader)
+                                } finally { $reader.Dispose() }
+                            } finally { $zip.Dispose() }
+                            $ns = New-Object System.Xml.XmlNamespaceManager($document.NameTable)
+                            $ns.AddNamespace('w', '{{DemoDocxText.Word}}')
+                            $paragraphs = @($document.SelectNodes('/w:document/w:body/w:p/w:r/w:t', $ns) |
+                                ForEach-Object { $_.InnerText })
+                            $bytes = [Text.Encoding]::UTF8.GetBytes(($paragraphs -join "`n"))
+                            $sha = [Security.Cryptography.SHA256]::Create()
+                            try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') }
+                            finally { $sha.Dispose() }
+                            if ($hash -ne '{{DemoFixtureManifest.DocxTextHash}}') { throw 'Unexpected DOCX text' }
+                            $preview.Lines = $paragraphs
+                        } catch { $preview.Text = 'Could not display this DOCX.' }
+                        $page.Controls.Add($preview)
+                        $tabs.TabPages.Add($page)
+                        continue
+                    }
+                    if ($extension -in @('.pdf', '.xlsx', '.pptx')) {
+                        $open = New-Object System.Windows.Forms.Button
+                        $open.Text = 'Open in the Sandbox viewer'
+                        $open.AutoSize = $true
+                        $open.Tag = $path
+                        $open.Add_Click({ param($sender, $eventArgs)
+                            try { Start-Process -FilePath $sender.Tag -ErrorAction Stop } catch {
+                                [void][System.Windows.Forms.MessageBox]::Show('The Sandbox viewer could not start.')
+                            }
+                        })
+                        $page.Controls.Add($open)
+                        $tabs.TabPages.Add($page)
+                        continue
+                    }
                     try {
                         $image = [System.Drawing.Image]::FromFile($path)
                         $images += $image

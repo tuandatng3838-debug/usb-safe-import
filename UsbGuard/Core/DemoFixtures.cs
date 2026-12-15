@@ -9,20 +9,42 @@ public static class DemoFixtures
     public static DemoFixture Get(DemoFixtureId id) => DemoFixtureManifest.Get(id);
 
     public static bool IsPng(ReadOnlySpan<byte> bytes) => bytes.StartsWith(Signature);
+    public static bool IsPdf(ReadOnlySpan<byte> bytes) => bytes.StartsWith("%PDF-"u8);
+    internal static bool IsZip(ReadOnlySpan<byte> bytes) => bytes.StartsWith(new byte[] { 0x50, 0x4B, 3, 4 });
+
+    internal static int InputLimit(DemoFixture fixture) => fixture.Id switch
+    {
+        DemoFixtureId.RasterPdf => DemoFixtureManifest.PdfInputLimit,
+        _ when fixture.IsOffice => DemoOfficePackage.MaxBytes,
+        _ => LabPngSnapshot.MaxInputBytes
+    };
 
     public static async Task<byte[]> ReadAsync(DemoFixture fixture, CancellationToken cancel)
     {
         fixture = Get(fixture.Id);
-        using var input = typeof(DemoFixtures).Assembly.GetManifestResourceStream("UsbGuard.DemoFixtures." + fixture.Name)
-            ?? throw new InvalidDataException("Thiếu tệp mẫu đi kèm.");
+        using var input = OpenEmbedded(fixture);
         byte[] snapshot = await LabPngSnapshot.ReadAsync(input, static () => true, cancel).ConfigureAwait(false);
         if (!fixture.IsKnownInput(snapshot)) throw new InvalidDataException("Mã SHA-256 của tệp mẫu không khớp.");
         return snapshot;
     }
 
+    public static long EmbeddedSize(DemoFixtureId id)
+    {
+        using var input = OpenEmbedded(Get(id));
+        return input.Length;
+    }
+
+    static Stream OpenEmbedded(DemoFixture fixture) =>
+        typeof(DemoFixtures).Assembly.GetManifestResourceStream("UsbGuard.DemoFixtures." + fixture.Name)
+            ?? throw new InvalidDataException("Thiếu tệp mẫu đi kèm.");
+
     public static byte[] EncodeVerified(DemoFixture fixture, byte[] pixels)
     {
         fixture = Get(fixture.Id);
+        if (fixture.IsPdf) return DemoPdfRaster.Encode(pixels);
+        if (fixture.IsDocx) return DemoDocx.Build(pixels);
+        if (fixture.Id == DemoFixtureId.ValuesXlsx) return DemoXlsx.Build(pixels);
+        if (fixture.Id == DemoFixtureId.TextPptx) return DemoPptx.Build(pixels);
         if (fixture.PixelHash is null || pixels.Length != fixture.PixelByteCount ||
             DemoFixtureManifest.Hash(pixels) != fixture.PixelHash)
             throw new InvalidDataException("Kết quả Worker khác mẫu điểm ảnh đã duyệt.");

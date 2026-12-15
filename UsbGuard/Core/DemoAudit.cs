@@ -46,14 +46,26 @@ internal static class DemoAudit
         txn.Commit();
     }
 
-    public static void RecordRun(SqliteConnection db, SqliteTransaction txn, string id, string time) =>
-        Append(db, txn, "recorded", new(new("run", id), EncodeFields(time)), UtcNow());
+    public static void RecordRun(SqliteConnection db, SqliteTransaction txn, string id, string time, string? version,
+        string? source, string? attachment, string? decision) =>
+        Append(db, txn, "recorded", new(new("run", id), EncodeRun(time, version, source, attachment, decision)), UtcNow());
 
-    public static void RecordDecision(SqliteConnection db, SqliteTransaction txn, string runId, DemoResult item)
+    // Preserve the original encoding for runs written before source metadata was stored.
+    static byte[] EncodeRun(string time, string? version, string? source, string? attachment, string? decision)
     {
-        string id = runId + ":" + ((int)item.FixtureId).ToString(CultureInfo.InvariantCulture);
-        Append(db, txn, "recorded", new(new("decision", id), EncodeFields(item.InputHash, item.OutputHash, item.Reason)), UtcNow());
+        if (source is not null || attachment is not null || decision is not null)
+            return EncodeFields(time, version, source, attachment, decision);
+        return version is null ? EncodeFields(time) : EncodeFields(time, version);
     }
+
+    public static void RecordDecision(SqliteConnection db, SqliteTransaction txn, string runId, int fixtureKey, DemoResult item)
+    {
+        string id = runId + ":" + fixtureKey.ToString(CultureInfo.InvariantCulture);
+        Append(db, txn, "recorded", new(new("decision", id), EncodeDecision(item.InputHash, item.OutputHash, item.Reason, item.InputName)), UtcNow());
+    }
+
+    static byte[] EncodeDecision(string? input, string? output, string reason, string? name) =>
+        name is null ? EncodeFields(input, output, reason) : EncodeFields(input, output, reason, name);
 
     public static void RecordView(SqliteConnection db, SqliteTransaction txn, string id, string operation)
     {
@@ -117,7 +129,7 @@ internal static class DemoAudit
         }
     }
 
-    static DemoAuditCheck VerifySnapshot(SqliteConnection db, SqliteTransaction txn)
+    internal static DemoAuditCheck VerifySnapshot(SqliteConnection db, SqliteTransaction txn)
     {
         string started;
         using (var meta = Command(db, txn, "SELECT version,started FROM demo_audit_meta WHERE singleton=1"))
@@ -186,9 +198,9 @@ internal static class DemoAudit
     static List<Source> ReadSources(SqliteConnection db, SqliteTransaction txn)
     {
         using var cmd = Command(db, txn, """
-            SELECT 'run',id,time,NULL,NULL,NULL,NULL FROM demo_run
+            SELECT 'run',id,time,app_version,source,attachment,device_decision FROM demo_run
             UNION ALL
-            SELECT 'decision',run_id || ':' || CAST(fixture AS TEXT),input_hash,output_hash,reason,NULL,NULL FROM demo_result
+            SELECT 'decision',run_id || ':' || CAST(fixture AS TEXT),input_hash,output_hash,reason,input_name,NULL FROM demo_result
             UNION ALL
             SELECT 'view',id,run_id,time,CAST(file_count AS TEXT),status,requested FROM demo_view
             """);
@@ -199,8 +211,9 @@ internal static class DemoAudit
             var key = new SourceKey(rows.GetString(0), rows.GetString(1));
             byte[] data = key.Entity switch
             {
-                "run" => EncodeFields(rows.GetString(2)),
-                "decision" => EncodeFields(ReadNullable(rows, 2), ReadNullable(rows, 3), rows.GetString(4)),
+                "run" => EncodeRun(rows.GetString(2), ReadNullable(rows, 3), ReadNullable(rows, 4),
+                    ReadNullable(rows, 5), ReadNullable(rows, 6)),
+                "decision" => EncodeDecision(ReadNullable(rows, 2), ReadNullable(rows, 3), rows.GetString(4), ReadNullable(rows, 5)),
                 _ => EncodeFields(rows.GetString(2), rows.GetString(3), rows.GetString(4), rows.GetString(5), ReadNullable(rows, 6))
             };
             sources.Add(new(key, data));
