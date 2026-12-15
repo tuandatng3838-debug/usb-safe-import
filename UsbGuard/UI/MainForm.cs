@@ -85,17 +85,27 @@ public partial class MainForm : Form
     TabPage BuildSettingsTab()
     {
         var tab = new TabPage("Cài đặt");
-        var p = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, Padding = new Padding(12) };
+        var p = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown,
+            AutoScroll = true, WrapContents = false, Padding = new Padding(12)
+        };
+
+        static Button SettingsButton(string text) => new()
+        {
+            Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Padding = new Padding(10, 5, 10, 5)
+        };
 
         var policyStatus = new Label { Text = "Chính sách Windows do quản trị viên thiết lập ngoài ứng dụng.", AutoSize = true };
 
-        var cmbAuth = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 320 };
+        var cmbAuth = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 420 };
         cmbAuth.Items.AddRange(new object[] { "Tắt xác thực", "Windows Hello (vân tay), dự phòng mật khẩu", "Chỉ mật khẩu" });
         cmbAuth.SelectedIndex = (_db.GetSetting("auth_mode") ?? "off") switch { "hello" => 1, "password" => 2, _ => 0 };
         cmbAuth.SelectedIndexChanged += (_, _) =>
             _db.SetSetting("auth_mode", cmbAuth.SelectedIndex switch { 1 => "hello", 2 => "password", _ => "off" });
 
-        var btnPwd = new Button { Text = "Đặt mật khẩu dự phòng", Width = 200 };
+        var btnPwd = SettingsButton("Đặt mật khẩu dự phòng");
         btnPwd.Click += (_, _) =>
         {
             var pw = Prompt("Mật khẩu", "Nhập mật khẩu mới:", true);
@@ -106,7 +116,7 @@ public partial class MainForm : Form
         var vtEnabled = new CheckBox { Text = "Tra cứu SHA-256 bằng VirusTotal", AutoSize = true, Checked = vt.Mode == "on" };
         var vtInfo = new Label { Text = "Khi bật, SHA-256 của tệp sẽ được gửi đến VirusTotal từ lượt kiểm tra tiếp theo.", AutoSize = true };
         var txtVt = new TextBox { Width = 320, Text = vt.ApiKey ?? "", UseSystemPasswordChar = true, PlaceholderText = "VirusTotal API key" };
-        var btnVt = new Button { Text = "Lưu cài đặt VirusTotal", Width = 200 };
+        var btnVt = SettingsButton("Lưu cài đặt VirusTotal");
         btnVt.Click += (_, _) =>
         {
             string apiKey = txtVt.Text.Trim();
@@ -120,7 +130,7 @@ public partial class MainForm : Form
             Log(vtEnabled.Checked ? "Đã bật tra cứu VirusTotal." : "Đã tắt tra cứu VirusTotal.");
         };
 
-        var btnEnv = new Button { Text = "Kiểm tra môi trường", Width = 200 };
+        var btnEnv = SettingsButton("Kiểm tra môi trường");
         btnEnv.Click += (_, _) => ShowEnvironmentReport();
 
         p.Controls.AddRange(new Control[]
