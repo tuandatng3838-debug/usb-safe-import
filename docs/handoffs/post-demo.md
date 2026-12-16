@@ -1,6 +1,12 @@
 # Bàn giao nhánh hậu demo · 16/12/2026
 
-## Ứng viên bàn giao hiện tại
+## Gói từ GitHub Actions
+
+- Windows Server 2022 tại commit `ee40fec2594dafec5cd2796d3fcd0de71c36d05f` build Release **0 cảnh báo, 0 lỗi** và đạt **256/256 test**. Lượt trước trên `bcc1d6a` vượt hạn 15 giây ở ca PowerShell của trình xem PPTX. Commit `ee40fec` dành tối đa 60 giây cho tiến trình test này. [Lượt CI đạt](https://github.com/tuandatng3838-debug/usb-safe-import/actions/runs/49851915879) · [Lượt CI trước](https://github.com/tuandatng3838-debug/usb-safe-import/actions/runs/49851429550)
+- [Artifact self-contained win-x64](https://github.com/tuandatng3838-debug/usb-safe-import/actions/runs/49851915879/artifacts/17025427219). SHA-256 của ZIP bên trong artifact là `4F0410D71B2C35EE1B8D5173ABCF373D7B43A233D921B203ACC3B0588FFC1E50`. App và Worker kèm Desktop Runtime 8.0.34. Đủ 245 mục trong manifest Worker. [Log kiểm gói](<D:/ai_located/UsbGuard CI 49851915879/package-verification.log>)
+- Từ ZIP CI, guest Windows Sandbox chưa có .NET chia sẻ đã mở app bằng CoreCLR đi kèm và hiển thị đủ bảy mẫu trong USB mô phỏng. Worker trích từ cùng ZIP qua smoke với sáu mẫu ghim, từ chối tệp sửa và đọc sentinel, hai lượt đối chứng loopback kết nối thành công, còn kết nối từ Worker cô lập không xuất hiện trong thời hạn kiểm tra. [Log app](<D:/ai_located/UsbGuard CI 49851915879/packaged-app-guest.log>) · [Log Worker](<D:/ai_located/UsbGuard CI 49851915879/packaged-worker-smoke.log>)
+
+## Bản dựng cục bộ trước lượt CI
 
 Commit mã `1e066ce8a6f8df5919a7f6310e9f9375d875a32a` đã bật hai mẫu ghim XLSX/PPTX trong USB mô phỏng. Build và test Release với `-warnaserror` trên Windows 11 Enterprise build 26100 đạt **0 cảnh báo, 0 lỗi và 256/256 test**. Test chọn đủ bảy mẫu xác nhận chỉ sáu đầu ra hợp lệ được chia sẻ.
 
