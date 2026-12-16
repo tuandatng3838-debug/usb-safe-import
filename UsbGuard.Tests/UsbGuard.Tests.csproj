@@ -43,5 +43,6 @@
     <EmbeddedResource Include="../UsbGuard/DemoFixtures/*.png;../UsbGuard/DemoFixtures/*.pdf;../UsbGuard/DemoFixtures/*.docx;../UsbGuard/DemoFixtures/*.xlsx;../UsbGuard/DemoFixtures/*.pptx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
     <Compile Include="../UsbGuard/Core/Helper/HelperAuthorization.cs" Link="Core/Helper/HelperAuthorization.cs" />
     <Compile Include="../UsbGuard/Core/Helper/HelperTransactions.cs" Link="Core/Helper/HelperTransactions.cs" />
+    <Compile Include="../UsbGuard/Core/Helper/SqliteHelperJournalStore.cs" Link="Core/Helper/SqliteHelperJournalStore.cs" />
   </ItemGroup>
 </Project>

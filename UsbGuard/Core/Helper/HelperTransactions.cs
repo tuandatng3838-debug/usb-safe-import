@@ -64,17 +64,15 @@ internal sealed record HelperRunResult(HelperDecision Authorization, HelperRunSt
 
 // Contains no native backend, privilege discovery, or host entry point. The model
 // refuses to restore a value whose exact revision and write receipt it cannot prove.
-// Use one active dispatcher per journal. Starting a second process requires an
-// exclusive writer or journal compare-and-swap adapter that this model does not implement.
+// Dispatchers sharing one journal object serialize full operations. A durable
+// adapter must also keep exclusive ownership across journal instances.
 internal sealed class HelperTransactions(HelperAuthorization authorization, IHelperPolicyBackend backend,
     IHelperJournalStore journal)
 {
-    readonly object sync = new();
-
     public HelperRunResult Execute(HelperScope request, HelperElevatedContext? principal, HelperBaseline? baseline,
         Guid nonce, HelperFactorEvidence? hello, HelperFactorEvidence? password)
     {
-        lock (sync)
+        lock (journal)
         {
             var decision = authorization.Authorize(request, principal, baseline, nonce, hello, password);
             if (decision != HelperDecision.Authorized) return new(decision, HelperRunStatus.Denied);

@@ -3,7 +3,7 @@ using Xunit;
 
 namespace UsbGuard.Tests;
 
-public class HelperTransactionTests
+public partial class HelperTransactionTests
 {
     const string Target = @"USB\VID_1234&PID_5678\FAKE";
     const string Sid = "S-1-5-21-10-20-30-1001";
