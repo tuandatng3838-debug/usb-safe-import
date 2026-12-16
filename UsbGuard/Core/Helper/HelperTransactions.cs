@@ -53,11 +53,14 @@ internal sealed record HelperJournalEntry(Guid Id, string Target, string Baselin
 internal enum HelperRunStatus
 {
     Denied, InvalidPlan, UnknownTransaction, Applied, ApplyIncomplete,
-    Verified, VerificationMismatch, RolledBack, RollbackIncomplete
+    Verified, VerificationMismatch, RolledBack, RollbackIncomplete, DryRunReady, DryRunIncomplete
 }
 
+internal sealed record HelperPreviewStep(HelperPolicyAddress Address, HelperPolicyValue From, HelperPolicyValue To);
+// Apply reads fresh state and uses its own transaction and consent.
+internal sealed record HelperPolicyPreview(ImmutableArray<HelperPreviewStep> Apply, ImmutableArray<HelperPreviewStep> Rollback);
 internal sealed record HelperRunResult(HelperDecision Authorization, HelperRunStatus Status,
-    Guid? TransactionId = null);
+    Guid? TransactionId = null, HelperPolicyPreview? Preview = null);
 
 // Contains no native backend, privilege discovery, or host entry point. The model
 // refuses to restore a value whose exact revision and write receipt it cannot prove.
@@ -76,16 +79,19 @@ internal sealed class HelperTransactions(HelperAuthorization authorization, IHel
             var decision = authorization.Authorize(request, principal, baseline, nonce, hello, password);
             if (decision != HelperDecision.Authorized) return new(decision, HelperRunStatus.Denied);
 
-            Guid id = request.TransactionId ?? Guid.NewGuid();
+            Guid? id = request.TransactionId;
             var plan = baseline!.PlanFor(request.Target!);
             HelperRunStatus status;
             try
             {
+                if (request.Operation == HelperOperation.DryRun) return Preview(request, plan);
+
+                id ??= Guid.NewGuid();
                 status = request.Operation switch
                 {
-                    HelperOperation.Apply => Apply(id, request, plan),
-                    HelperOperation.Verify => Review(id, request, plan, Verify),
-                    HelperOperation.Rollback => Review(id, request, plan, Rollback),
+                    HelperOperation.Apply => Apply(id.Value, request, plan),
+                    HelperOperation.Verify => Review(id.Value, request, plan, Verify),
+                    HelperOperation.Rollback => Review(id.Value, request, plan, Rollback),
                     _ => HelperRunStatus.Denied
                 };
             }
@@ -95,6 +101,7 @@ internal sealed class HelperTransactions(HelperAuthorization authorization, IHel
                 {
                     HelperOperation.Apply => HelperRunStatus.ApplyIncomplete,
                     HelperOperation.Rollback => HelperRunStatus.RollbackIncomplete,
+                    HelperOperation.DryRun => HelperRunStatus.DryRunIncomplete,
                     _ => HelperRunStatus.VerificationMismatch
                 };
             }
@@ -102,25 +109,44 @@ internal sealed class HelperTransactions(HelperAuthorization authorization, IHel
         }
     }
 
-    HelperRunStatus Apply(Guid id, HelperScope request, HelperPolicyPlan? plan)
+    ImmutableArray<(HelperPolicyAddress Address, HelperBackendEntry Before, HelperPolicyValue Desired)> ReadPlan(
+        HelperScope request, HelperPolicyPlan? plan)
     {
         if (plan is null || plan.Changes.IsDefaultOrEmpty ||
             !string.Equals(plan.Target, request.Target, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(plan.BaselineVersion, request.BaselineVersion, StringComparison.Ordinal) ||
             plan.Changes.Any(change => change is null || string.IsNullOrWhiteSpace(change.Setting)) ||
             plan.Changes.Select(change => change.Setting).Distinct(StringComparer.OrdinalIgnoreCase).Count() != plan.Changes.Length)
-            return HelperRunStatus.InvalidPlan;
+            return default;
 
         string target = request.Target!.ToUpperInvariant();
-        var steps = ImmutableArray.CreateBuilder<HelperJournalStep>(plan.Changes.Length);
-        foreach (var change in plan.Changes)
+        return plan.Changes.Select(change =>
         {
             var address = new HelperPolicyAddress(target, change.Setting);
-            var prior = backend.Read(address);
-            var progress = prior.Value == change.Desired ? HelperStepProgress.Unchanged : HelperStepProgress.Pending;
-            steps.Add(new(address, prior, change.Desired, Guid.NewGuid(), Guid.NewGuid(), progress));
-        }
-        var entry = new HelperJournalEntry(id, target, request.BaselineVersion!, steps.MoveToImmutable());
+            return (address, backend.Read(address), change.Desired);
+        }).ToImmutableArray();
+    }
+
+    HelperRunResult Preview(HelperScope request, HelperPolicyPlan? plan)
+    {
+        var snapshot = ReadPlan(request, plan);
+        if (snapshot.IsDefault) return new(HelperDecision.Authorized, HelperRunStatus.InvalidPlan);
+
+        var apply = snapshot.Where(step => step.Before.Value != step.Desired)
+            .Select(step => new HelperPreviewStep(step.Address, step.Before.Value, step.Desired)).ToImmutableArray();
+        var rollback = apply.Reverse().Select(step => new HelperPreviewStep(step.Address, step.To, step.From)).ToImmutableArray();
+        return new(HelperDecision.Authorized, HelperRunStatus.DryRunReady, Preview: new(apply, rollback));
+    }
+
+    HelperRunStatus Apply(Guid id, HelperScope request, HelperPolicyPlan? plan)
+    {
+        var snapshot = ReadPlan(request, plan);
+        if (snapshot.IsDefault) return HelperRunStatus.InvalidPlan;
+
+        var steps = snapshot.Select(step => new HelperJournalStep(step.Address, step.Before, step.Desired,
+            Guid.NewGuid(), Guid.NewGuid(), step.Before.Value == step.Desired ? HelperStepProgress.Unchanged :
+                HelperStepProgress.Pending)).ToImmutableArray();
+        var entry = new HelperJournalEntry(id, steps[0].Address.Target, request.BaselineVersion!, steps);
         journal.Save(entry);
 
         for (int i = 0; i < entry.Steps.Length; i++)

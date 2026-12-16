@@ -17,8 +17,108 @@ public class HelperTransactionTests
     readonly Backend backend = new();
     readonly Journal store = new();
     readonly HelperScope apply = new(HelperOperation.Apply, Target, Version);
+    readonly HelperScope dryRun = new(HelperOperation.DryRun, Target, Version);
 
     HelperTransactions Engine() => new(gate, backend, store);
+
+    [Fact]
+    public void DryRunShowsApplyAndReverseRollbackWithoutWriting()
+    {
+        var extended = Plan with { Changes = Plan.Changes.Add(new("unchanged", new("same"))) };
+        var snapshot = new HelperBaseline(Version, [Target], [], [extended]);
+        backend.External("state", new("enabled"));
+        backend.External("unchanged", new("same"));
+        var engine = Engine();
+        Guid nonce = Begin(dryRun, snapshot);
+
+        var result = Run(engine, dryRun, nonce, snapshot);
+
+        Assert.Equal(HelperRunStatus.DryRunReady, result.Status);
+        Assert.Null(result.TransactionId);
+        var preview = Assert.IsType<HelperPolicyPreview>(result.Preview);
+        var access = new HelperPolicyAddress(Target, "access");
+        var state = new HelperPolicyAddress(Target, "state");
+        Assert.Equal(new HelperPreviewStep[]
+        {
+            new(access, HelperPolicyValue.Absent, new("once")), new(state, new("enabled"), new("disabled"))
+        }, preview.Apply);
+        Assert.Equal(new HelperPreviewStep[]
+        {
+            new(state, new("disabled"), new("enabled")), new(access, new("once"), HelperPolicyValue.Absent)
+        }, preview.Rollback);
+        Assert.Equal(HelperDecision.MissingChallenge, Run(engine, dryRun, nonce, snapshot).Authorization);
+        Assert.Equal(new[] { "access", "state", "unchanged" }, backend.Reads);
+        Assert.Empty(backend.Writes);
+        Assert.Equal(0, store.SaveAttempts);
+    }
+
+    [Fact]
+    public void DryRunCannotReadAnUnapprovedOrInvalidPlanOrAuthorizeAnApply()
+    {
+        var engine = Engine();
+        const string other = @"USB\VID_1234&PID_5678\OTHER";
+        var scoped = new HelperBaseline(Version, [Target, other], [other], [Plan]);
+        Assert.Equal(HelperDecision.ProtectedTarget, Run(engine, dryRun with { Target = other },
+            Begin(dryRun, scoped), scoped).Authorization);
+        Assert.Equal(HelperDecision.TargetNotInBaseline, Run(engine, dryRun with { Target = other },
+            Begin(dryRun)).Authorization);
+        var invalidPlan = Plan with { Changes = Plan.Changes.Add(new("ACCESS", new("other"))) };
+        var invalid = new HelperBaseline(Version, [Target], [], [invalidPlan]);
+        Assert.Equal(HelperRunStatus.InvalidPlan, Run(engine, dryRun, Begin(dryRun, invalid), invalid).Status);
+        Assert.Equal(HelperDecision.ChallengeBindingMismatch, Run(engine, apply, Begin(dryRun)).Authorization);
+        Assert.Empty(backend.Reads);
+        Assert.Empty(backend.Writes);
+        Assert.Equal(0, store.SaveAttempts);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void FailedPlanningReadCannotPublishAPreviewOrStartApply(int readNumber)
+    {
+        backend.FailReadNumber = readNumber;
+        var preview = Run(Engine(), dryRun, Begin(dryRun));
+        Assert.Equal(HelperRunStatus.DryRunIncomplete, preview.Status);
+        Assert.Null(preview.Preview);
+        Assert.Null(preview.TransactionId);
+
+        backend.FailReadNumber = backend.Reads.Count + readNumber;
+        var actual = Run(Engine(), apply, Begin(apply));
+        Assert.Equal(HelperRunStatus.ApplyIncomplete, actual.Status);
+        Assert.Empty(backend.Writes);
+        Assert.Equal(0, store.SaveAttempts);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void FailedReviewReadCanBeRetriedWithFreshConsent(int readNumber)
+    {
+        var applied = Run(Engine(), apply, Begin(apply));
+        var verify = For(HelperOperation.Verify, applied);
+        backend.FailReadNumber = backend.Reads.Count + readNumber;
+        Assert.Equal(HelperRunStatus.VerificationMismatch, Run(Engine(), verify, Begin(verify)).Status);
+        Assert.Equal(HelperRunStatus.Verified, Run(Engine(), verify, Begin(verify)).Status);
+        Assert.Equal(2, backend.Writes.Count);
+
+        var rollback = For(HelperOperation.Rollback, applied);
+        backend.FailReadNumber = backend.Reads.Count + readNumber;
+        Assert.Equal(HelperRunStatus.RollbackIncomplete, Run(Engine(), rollback, Begin(rollback)).Status);
+        Assert.Equal(HelperRunStatus.RolledBack, Run(Engine(), rollback, Begin(rollback)).Status);
+        Assert.Equal(new[] { "access", "state", "state", "access" }, backend.Writes);
+    }
+
+    [Fact]
+    public void VerifyDetectsAnAcknowledgedWriteThatDidNotPersist()
+    {
+        backend.AcknowledgeWithoutPersisting = 2;
+        var applied = Run(Engine(), apply, Begin(apply));
+        Assert.Equal(HelperRunStatus.Applied, applied.Status);
+
+        var verify = For(HelperOperation.Verify, applied);
+        Assert.Equal(HelperRunStatus.VerificationMismatch, Run(Engine(), verify, Begin(verify)).Status);
+        Assert.Equal(2, backend.Writes.Count);
+    }
 
     [Fact]
     public async Task ReplayAndUnauthenticatedOperationNeverReachBackend()
@@ -34,24 +134,26 @@ public class HelperTransactionTests
         Assert.Equal(2, backend.Writes.Count);
     }
 
-    [Fact]
-    public void PartialApplyRollsBackOnlyWrittenEntriesAndPreservesOriginalAbsence()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void PartialApplyRollsBackOnlyWrittenEntriesAndPreservesOriginalAbsence(int writeNumber)
     {
         backend.External("state", new("enabled"));
-        backend.FailWriteNumber = 2;
+        backend.FailWriteNumber = writeNumber;
         var engine = Engine();
         Guid nonce = Begin(apply);
         var failed = Run(engine, apply, nonce);
         Assert.Equal(HelperRunStatus.ApplyIncomplete, failed.Status);
         Assert.Equal(HelperDecision.MissingChallenge, Run(engine, apply, nonce).Authorization);
-        Assert.Equal(new HelperPolicyValue("once"), backend.Get("access").Value);
+        Assert.Equal(writeNumber == 1 ? HelperPolicyValue.Absent : new HelperPolicyValue("once"), backend.Get("access").Value);
         Assert.Equal(new HelperPolicyValue("enabled"), backend.Get("state").Value);
 
         var rollback = For(HelperOperation.Rollback, failed);
         Assert.Equal(HelperRunStatus.RolledBack, Run(Engine(), rollback, Begin(rollback)).Status);
         Assert.Equal(HelperPolicyValue.Absent, backend.Get("access").Value);
         Assert.Equal(new HelperPolicyValue("enabled"), backend.Get("state").Value);
-        Assert.Equal(new[] { "access", "state", "access" }, backend.Writes);
+        Assert.Equal(writeNumber == 1 ? new[] { "access" } : new[] { "access", "state", "access" }, backend.Writes);
     }
 
     [Fact]
@@ -135,16 +237,19 @@ public class HelperTransactionTests
         Assert.Empty(backend.Writes);
     }
 
-    [Fact]
-    public void FailedRollbackWriteLeavesIntentForRetry()
+    [Theory]
+    [InlineData(1, "state")]
+    [InlineData(0, "access")]
+    public void FailedRollbackWriteLeavesIntentForRetry(int stepIndex, string setting)
     {
         var applied = Run(Engine(), apply, Begin(apply));
-        backend.FailWriteNumber = 3;
+        backend.FailWriteNumber = backend.Writes.Count + Plan.Changes.Length - stepIndex;
         var rollback = For(HelperOperation.Rollback, applied);
         Assert.Equal(HelperRunStatus.RollbackIncomplete, Run(Engine(), rollback, Begin(rollback)).Status);
-        Assert.Equal(HelperStepProgress.Restoring, store.Load(rollback.TransactionId!.Value)!.Steps[1].Progress);
-        Assert.Equal(new HelperPolicyValue("disabled"), backend.Get("state").Value);
+        Assert.Equal(HelperStepProgress.Restoring, store.Load(rollback.TransactionId!.Value)!.Steps[stepIndex].Progress);
+        Assert.Equal(Plan.Changes[stepIndex].Desired, backend.Get(setting).Value);
         Assert.Equal(HelperRunStatus.RolledBack, Run(Engine(), rollback, Begin(rollback)).Status);
+        Assert.Equal(HelperPolicyValue.Absent, backend.Get("access").Value);
         Assert.Equal(HelperPolicyValue.Absent, backend.Get("state").Value);
     }
 
@@ -185,10 +290,20 @@ public class HelperTransactionTests
     {
         readonly Dictionary<HelperPolicyAddress, HelperBackendEntry> entries = new();
         long revision;
+        public List<string> Reads { get; } = new();
         public List<string> Writes { get; } = new();
+        public int FailReadNumber { get; set; }
         public int FailWriteNumber { get; set; }
+        public int AcknowledgeWithoutPersisting { get; set; }
 
-        public HelperBackendEntry Read(HelperPolicyAddress address) =>
+        public HelperBackendEntry Read(HelperPolicyAddress address)
+        {
+            Reads.Add(address.Setting);
+            if (Reads.Count == FailReadNumber) throw new IOException("Fake backend disconnected.");
+            return GetEntry(address);
+        }
+
+        HelperBackendEntry GetEntry(HelperPolicyAddress address) =>
             entries.GetValueOrDefault(address) ?? new(HelperPolicyValue.Absent, 0, null);
 
         public bool TryWrite(HelperPolicyAddress address, HelperBackendEntry expected,
@@ -196,13 +311,13 @@ public class HelperTransactionTests
         {
             Writes.Add(address.Setting);
             if (Writes.Count == FailWriteNumber) throw new IOException("Fake backend disconnected.");
-            if (Read(address) != expected) { written = null; return false; }
+            if (GetEntry(address) != expected) { written = null; return false; }
             written = new HelperBackendEntry(value, ++revision, receipt);
-            entries[address] = written;
+            if (Writes.Count != AcknowledgeWithoutPersisting) entries[address] = written;
             return true;
         }
 
-        public HelperBackendEntry Get(string setting) => Read(new(Target, setting));
+        public HelperBackendEntry Get(string setting) => GetEntry(new(Target, setting));
 
         public void External(string setting, HelperPolicyValue value) =>
             entries[new(Target, setting)] = new(value, ++revision, null);
@@ -211,10 +326,12 @@ public class HelperTransactionTests
     sealed class Journal : IHelperJournalStore
     {
         readonly Dictionary<Guid, HelperJournalEntry> records = new();
+        public int SaveAttempts { get; private set; }
         public Func<HelperJournalEntry, bool>? FailWhen { get; set; }
         public HelperJournalEntry? Load(Guid transactionId) => records.GetValueOrDefault(transactionId);
         public void Save(HelperJournalEntry entry)
         {
+            SaveAttempts++;
             if (FailWhen?.Invoke(entry) == true)
             {
                 FailWhen = null;

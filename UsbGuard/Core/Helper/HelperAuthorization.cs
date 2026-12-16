@@ -3,7 +3,7 @@ using System.Globalization;
 
 namespace UsbGuard.Core.Helper;
 
-internal enum HelperOperation { Apply = 1, Verify, Rollback }
+internal enum HelperOperation { Apply = 1, Verify, Rollback, DryRun }
 internal enum HelperFactor { WindowsHello, ApplicationPassword }
 
 internal enum HelperDecision
@@ -153,11 +153,11 @@ internal sealed class HelperAuthorization(TimeProvider clock)
 
     static HelperDecision? ScopeDenial(HelperScope? request, HelperBaseline? baseline)
     {
-        if (request is null || request.Operation is not (HelperOperation.Apply or HelperOperation.Verify or HelperOperation.Rollback) ||
+        if (request is null || request.Operation is not (HelperOperation.Apply or HelperOperation.Verify or HelperOperation.Rollback or HelperOperation.DryRun) ||
             request.Target is not { Length: > 0 and < 200 } target || target.Trim() != target ||
             target.Any(char.IsControl) || target.Split('\\') is not [ { Length: > 0 }, { Length: > 0 }, { Length: > 0 } ] ||
             string.IsNullOrWhiteSpace(request.BaselineVersion) ||
-            (request.Operation == HelperOperation.Apply ? request.TransactionId is not null :
+            (request.Operation is HelperOperation.Apply or HelperOperation.DryRun ? request.TransactionId is not null :
                 request.TransactionId is not Guid id || id == Guid.Empty))
             return HelperDecision.InvalidRequest;
         if (baseline is null || !string.Equals(request.BaselineVersion, baseline.Version, StringComparison.Ordinal))
