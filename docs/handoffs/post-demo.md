@@ -28,6 +28,24 @@ Smoke AppContainer cùng snapshot thoát với mã 0. Sáu mẫu ghim qua kiểm
 - QEMU 11.1.0 nhận ảnh làm raw block node chỉ đọc. Smoke QMP qua stdio gắn thiết bị, nhận `DEVICE_DELETED` đúng ID, rồi gắn lại cùng ID. Phiên QEMU này chỉ kiểm thiết bị ảo. Windows guest và UsbGuard chưa chạy trong phiên đó. [Log QMP](<D:/ai_located/UsbGuard QEMU SIM-02/qmp-smoke.log>)
 - Khi có guest Windows 11 boot được, dùng cùng ảnh ở chế độ chỉ đọc và ghi `BusType USB`, ký tự ổ, PnP và phiên app. Giữ kết quả sau khi rút và thử lại với USB vật lý theo ma trận.
 
+## Tích hợp mô phỏng Helper và dịch vụ nhập
+
+Snapshot mã tiếp theo `b54c6b27a85b586f559bd8107252608fd8eb80ec` đạt **248/248** test Release và build **0 cảnh báo, 0 lỗi** trên cùng host, SDK và biến môi trường ở trên. Chưa có GitHub Actions run cho SHA này.
+
+| Hạng mục | Commit | Phạm vi đã xác minh |
+| --- | --- | --- |
+| SIM-05 (#6) | `7dc2802` | Named Pipe trong test host chỉ chuyển thao tác cố định, scope và nonce. Kiểm quota, request lỗi, ngắt kết nối, replay và quyền do client tự khai báo. Principal và xác nhận do fixture cấp. Bằng chứng này chưa bao gồm kết nối khác mức nâng quyền. |
+| SIM-06/07 (#7, #8) | `3ca48e6` | Journal SQLite ghi bền vững, mở lại, phát hiện bản ghi lỗi và một writer sở hữu. Backend giả kiểm ngắt giữa giao dịch, rollback lặp, giá trị vốn vắng, xung đột ngoài và lỗi khôi phục. |
+| SIM-08 (#10) | `b54c6b2` | Mô phỏng Explorer bị từ chối và dịch vụ đọc đúng mẫu theo danh tính, rồi khôi phục quyền. Phiên gắn, chủ phiên, mã tệp, quota và SHA-256 được kiểm. Rút ổ trong lúc đọc không tạo đầu ra. |
+
+## Kiểm lại Portable Preflight từ bản phát hành
+
+Ngày 16/12/2026, PP-E3 đạt trên Windows 11 Enterprise build 26100. SHA-256 ZIP khớp `16D2A93DA00A9E4D684861C8A4B60C0CC1D8D4F5D10BD571163A5EF6A050435E`. Gỡ `Worker/UsbGuard.Worker.deps.json` trong bản giải nén thử. App khởi chạy, hiện hướng dẫn giải nén lại và bước chọn USB vẫn dùng được. Đối chiếu lại ZIP gốc sau phép thử. [Log PP-E3](<D:/ai_located/UsbGuard PR11 Final Preflight 9339bff/PP-E3.log>)
+
 ## Phần còn chờ
 
-Bổ sung IPC test host, nhật ký bền vững và khôi phục giao dịch, luồng mô phỏng dịch vụ nhập và các ca nghiệm thu trình xem. PP-E1/PP-E2, USB vật lý, Group Policy và hoàn tác, Windows Hello/UAC, quyền đọc Explorer theo danh tính, clipboard trên profile do app tạo và nghiệm thu toàn hệ thống vẫn cần bằng chứng của cấu hình mục tiêu.
+- **PR #11** cần PP-E1 trên Pro x64 đã tắt Sandbox rồi reboot, PP-E2 trên máy thiếu executable Defender ở cả hai vị trí app dò, cùng đối chiếu checklist trên đúng bản phát hành.
+- **Windows policy và Helper** cần lab độc lập với chủ sở hữu policy, hai USB vật lý và khôi phục đã diễn tập. Thử lúc app đóng, sau refresh, cắm lại, reboot và rollback. Chỉ bật ghi khi backend chứng minh được quyền sở hữu giao dịch và phát hiện thay đổi bên ngoài. API ghi Registry không cung cấp phép so sánh nguyên tử theo revision và receipt mà mô hình Helper yêu cầu. [RegSetValueExW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regsetvalueexw) · [RegQueryInfoKeyW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regqueryinfokeyw)
+- **Xác thực UAC** cần chứng minh SID từ kết nối Windows đã xác thực, token nâng quyền và hai yếu tố trong đúng ngữ cảnh Helper. API Windows Hello desktop trả trạng thái xác nhận, chưa có bằng chứng SID cho nhánh UAC khác tài khoản. [Windows Hello desktop](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)
+- **Explorer** cần thử đúng cùng USB, phiên, tệp và chính sách cho tài khoản thường và danh tính dịch vụ trong cấu hình Device Control có giấy phép, trước khi triển khai dịch vụ Windows. [Defender Device Control](https://learn.microsoft.com/en-us/defender-endpoint/device-control-overview)
+- **Nghiệm thu ứng dụng** còn gồm clipboard trên profile do app tạo, trình xem XLSX/PPTX, các ca UX và pilot tệp thật theo kế hoạch đã duyệt. Pilot cần chốt runtime còn được hỗ trợ và thời hạn lưu. [Vòng đời .NET](https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core)
