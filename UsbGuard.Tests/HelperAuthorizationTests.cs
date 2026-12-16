@@ -22,10 +22,12 @@ public class HelperAuthorizationTests
     [InlineData((int)HelperOperation.Apply)]
     [InlineData((int)HelperOperation.Verify)]
     [InlineData((int)HelperOperation.Rollback)]
+    [InlineData((int)HelperOperation.DryRun)]
     public void EachFixedOperationNeedsBoundConsent(int operation)
     {
         var request = scope with { Operation = (HelperOperation)operation };
-        if (request.Operation != HelperOperation.Apply) request = request with { TransactionId = Guid.NewGuid() };
+        if (request.Operation is HelperOperation.Verify or HelperOperation.Rollback)
+            request = request with { TransactionId = Guid.NewGuid() };
         Guid nonce = Start(request);
         Assert.Equal(HelperDecision.Authorized, gate.Authorize(request, caller, baseline, nonce,
             Evidence(nonce, HelperFactor.WindowsHello), Evidence(nonce, HelperFactor.ApplicationPassword)));
@@ -58,6 +60,9 @@ public class HelperAuthorizationTests
             caller with { ElevatedSid = OtherSid }, baseline).Decision);
 
         Guid nonce = Start();
+        Assert.Equal(HelperDecision.CrossAccountElevationDisabled, gate.Authorize(scope,
+            caller with { ElevatedSid = OtherSid }, baseline, nonce,
+            Evidence(nonce, HelperFactor.WindowsHello), Evidence(nonce, HelperFactor.ApplicationPassword)));
         Assert.Equal(HelperDecision.ChallengeBindingMismatch, gate.Authorize(scope,
             caller with { ElevatedSession = Guid.NewGuid() }, baseline, nonce,
             Evidence(nonce, HelperFactor.WindowsHello), Evidence(nonce, HelperFactor.ApplicationPassword)));
@@ -65,6 +70,19 @@ public class HelperAuthorizationTests
             caller with { InitiatorSid = OtherSid, ElevatedSid = OtherSid }, baseline, nonce,
             Evidence(nonce, HelperFactor.WindowsHello), Evidence(nonce, HelperFactor.ApplicationPassword)));
         Assert.Equal(HelperDecision.Authorized, Authorize(nonce));
+    }
+
+    [Fact]
+    public void MatchingFactorEvidenceCannotSupplyAMissingTrustedPrincipal()
+    {
+        Assert.Equal(HelperDecision.MissingAdministratorToken, gate.Begin(scope, null, baseline).Decision);
+        Guid nonce = Start();
+        var hello = Evidence(nonce, HelperFactor.WindowsHello);
+        var password = Evidence(nonce, HelperFactor.ApplicationPassword);
+
+        Assert.Equal(HelperDecision.MissingAdministratorToken,
+            gate.Authorize(scope, null, baseline, nonce, hello, password));
+        Assert.Equal(HelperDecision.Authorized, gate.Authorize(scope, caller, baseline, nonce, hello, password));
     }
 
     [Fact]
@@ -127,27 +145,35 @@ public class HelperAuthorizationTests
     }
 
     [Theory]
-    [InlineData("missing")]
-    [InlineData("factor")]
-    [InlineData("sid")]
-    [InlineData("nonce")]
-    [InlineData("session")]
-    [InlineData("cancelled")]
-    public void EachElevatedFactorMustBeVerifiedAndBound(string wrong)
+    [InlineData("missing", false)]
+    [InlineData("factor", false)]
+    [InlineData("sid", false)]
+    [InlineData("nonce", false)]
+    [InlineData("session", false)]
+    [InlineData("unverified", false)]
+    [InlineData("missing", true)]
+    [InlineData("factor", true)]
+    [InlineData("sid", true)]
+    [InlineData("nonce", true)]
+    [InlineData("session", true)]
+    [InlineData("unverified", true)]
+    public void EachElevatedFactorMustBeVerifiedAndBound(string fault, bool rejectHello)
     {
         Guid nonce = Start();
-        HelperFactorEvidence? password = Evidence(nonce, HelperFactor.ApplicationPassword);
-        password = wrong switch
+        var hello = Evidence(nonce, HelperFactor.WindowsHello);
+        var password = Evidence(nonce, HelperFactor.ApplicationPassword);
+        var original = rejectHello ? hello : password;
+        HelperFactorEvidence? invalid = fault switch
         {
             "missing" => null,
-            "factor" => password with { Factor = HelperFactor.WindowsHello },
-            "sid" => password with { Sid = OtherSid },
-            "nonce" => password with { Nonce = Guid.NewGuid() },
-            "session" => password with { ElevatedSession = Guid.NewGuid() },
-            _ => password with { Verified = false }
+            "factor" => rejectHello ? password : hello,
+            "sid" => original with { Sid = OtherSid },
+            "nonce" => original with { Nonce = Guid.NewGuid() },
+            "session" => original with { ElevatedSession = Guid.NewGuid() },
+            _ => original with { Verified = false }
         };
         Assert.Equal(HelperDecision.ConsentMismatch, gate.Authorize(scope, caller, baseline, nonce,
-            Evidence(nonce, HelperFactor.WindowsHello), password));
+            rejectHello ? invalid : hello, rejectHello ? password : invalid));
         Assert.Equal(HelperDecision.MissingChallenge, Authorize(nonce));
     }
 
