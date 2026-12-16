@@ -26,9 +26,7 @@ public static class LabPngWorkerHost
             DemoFixtureId.TextPptx => ("--lab-pptx", DemoOfficePackage.MaxPayload),
             _ => ($"--lab-png {fixture.Id}", fixture.PixelByteCount)
         };
-        byte[] pixels = await RunInContainerAsync(scope, arguments, knownFixture, outputLength, cancel).ConfigureAwait(false);
-        if (!fixture.IsOffice && pixels.Length != outputLength) throw new InvalidDataException("Worker returned incomplete pixels.");
-        return pixels;
+        return await RunInContainerAsync(scope, arguments, knownFixture, outputLength, cancel, fixture).ConfigureAwait(false);
     }
 
     internal static async Task<string> RunIsolationProbeAsync(WorkerAppContainer scope, ushort loopbackPort,
@@ -43,7 +41,7 @@ public static class LabPngWorkerHost
     }
 
     static async Task<byte[]> RunInContainerAsync(WorkerAppContainer scope, string arguments, byte[] source,
-        int outputLimit, CancellationToken cancel)
+        int outputLimit, CancellationToken cancel, DemoFixture? fixture = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         deadline.CancelAfter(TimeSpan.FromSeconds(15));
@@ -71,20 +69,8 @@ public static class LabPngWorkerHost
             await input.WriteAsync(source.AsMemory(), token).ConfigureAwait(false);
             input.Close();
 
-            using var pixels = new MemoryStream(outputLimit);
-            var buffer = new byte[4096];
-            int count;
-            while ((count = await output.ReadAsync(buffer.AsMemory(), token).ConfigureAwait(false)) != 0)
-            {
-                if (pixels.Length + count > outputLimit) throw new InvalidDataException("Worker output exceeds quota.");
-                pixels.Write(buffer, 0, count);
-            }
-            uint exit = await Task.Run(() => WorkerAppContainer.WaitForExit(process), token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if ((arguments is "--lab-docx" or "--lab-xlsx" or "--lab-pptx") && exit is >= (uint)OfficeFailure.Invalid and <= (uint)OfficeFailure.Unsupported)
-                throw new OfficeFormatException((OfficeFailure)exit);
-            if (exit != 0) throw new InvalidDataException($"AppContainer Worker exited with 0x{exit:X8}.");
-            return pixels.ToArray();
+            return await LabWorkerOutput.ReadAsync(output, outputLimit, fixture,
+                () => Task.Run(() => WorkerAppContainer.WaitForExit(process), token), token).ConfigureAwait(false);
         }
         finally { WorkerAppContainer.Stop(process); }
     }

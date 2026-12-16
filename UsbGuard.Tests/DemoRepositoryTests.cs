@@ -278,6 +278,7 @@ public class DemoRepositoryTests : IDisposable
     [InlineData("exit", "Worker lỗi hoặc kết quả khác mẫu đã duyệt.")]
     [InlineData("timeout", "Worker vượt thời gian cho phép.")]
     [InlineData("partial", "Worker lỗi hoặc kết quả khác mẫu đã duyệt.")]
+    [InlineData("excess", "Worker lỗi hoặc kết quả khác mẫu đã duyệt.")]
     public async Task WorkerFailureRecordsRejectionAndPublishesOnlyVerifiedSibling(string failure, string reason)
     {
         using var repo = Open();
@@ -291,6 +292,7 @@ public class DemoRepositoryTests : IDisposable
                 "exit" => Task.FromException<byte[]>(new InvalidDataException("Worker exited unsuccessfully.")),
                 "timeout" => Task.FromException<byte[]>(new OperationCanceledException()),
                 "partial" => Task.FromResult(DemoFixtureTests.InflatePixels(input)[..^1]),
+                "excess" => Task.FromResult<byte[]>([..DemoFixtureTests.InflatePixels(input), 0]),
                 _ => throw new ArgumentOutOfRangeException(nameof(failure))
             };
         });

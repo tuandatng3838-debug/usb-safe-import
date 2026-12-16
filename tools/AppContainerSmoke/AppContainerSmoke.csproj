@@ -14,6 +14,7 @@
     <Compile Include="../../UsbGuard/Core/DemoDocxText.cs" Link="Core/DemoDocxText.cs" />
     <Compile Include="../../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
     <Compile Include="../../UsbGuard/Core/LabPngWorkerHost.cs" Link="Core/LabPngWorkerHost.cs" />
+    <Compile Include="../../UsbGuard/Core/LabWorkerOutput.cs" Link="Core/LabWorkerOutput.cs" />
     <Compile Include="../../UsbGuard/Core/WorkerAppContainer.cs" Link="Core/WorkerAppContainer.cs" />
     <Compile Include="../../UsbGuard/Core/WorkerPackage.cs" Link="Core/WorkerPackage.cs" />
     <Compile Include="../../UsbGuard/Core/DemoOfficePackage.cs" Link="Core/DemoOfficePackage.cs" />
