@@ -61,6 +61,12 @@ Snapshot mã tiếp theo `b54c6b27a85b586f559bd8107252608fd8eb80ec` đạt **248
 
 Ngày 16/12/2026, PP-E3 đạt trên Windows 11 Enterprise build 26100. SHA-256 ZIP khớp `16D2A93DA00A9E4D684861C8A4B60C0CC1D8D4F5D10BD571163A5EF6A050435E`. Gỡ `Worker/UsbGuard.Worker.deps.json` trong bản giải nén thử. App khởi chạy, hiện hướng dẫn giải nén lại và bước chọn USB vẫn dùng được. Đối chiếu lại ZIP gốc sau phép thử. [Log PP-E3](<D:/ai_located/UsbGuard PR11 Final Preflight 9339bff/PP-E3.log>)
 
+## Tài liệu demo
+
+- [Video demo 27 giây](usb-safe-import-demo.mp4) ghi từ hai phiên guest thật. Đoạn đầu dùng ứng dụng từ ZIP `1e066ce` để chọn USB mô phỏng và tệp mẫu. Đoạn sau ghi trình xem DOCX, XLSX và PPTX trong một phiên Windows Sandbox riêng. Video có phụ đề tiếng Việt và SHA-256 `9EC3857BE226EDAD6EF73DDAA0747F1D6BFFBA69C9B2D96FE6868D85AE90A115`.
+- [Báo cáo PDF mẫu](<D:/ai_located/UsbGuard Portable Preflight 762bc19/USB-Safe-Import-01abff91ada742fbaae85976ca90783b.pdf>) thuộc lượt USB mô phỏng trên bản `762bc19`. Kết quả PNG hợp lệ và tệp giả đã được đối chiếu với SQLite. [Log đối chiếu](<D:/ai_located/UsbGuard Portable Preflight 762bc19/report-comparison.log>)
+- Chủ dự án sẽ tự làm slide và thuyết trình sau.
+
 ## Phần còn chờ
 
 - **PR #11** cần PP-E1 trên Pro x64 đã tắt Sandbox rồi reboot, PP-E2 trên máy thiếu executable Defender ở cả hai vị trí app dò, cùng đối chiếu checklist trên đúng bản phát hành.
