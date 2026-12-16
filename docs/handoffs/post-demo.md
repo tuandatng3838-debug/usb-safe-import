@@ -1,5 +1,14 @@
 # Bàn giao nhánh hậu demo · 16/12/2026
 
+## Ứng viên bàn giao hiện tại
+
+Mã ứng viên `5c1367ac68549204461397de113569d35a935066`. Nhánh `integration/usb-safe-import-post-demo` đã tích hợp các mốc mô phỏng và trình xem Office trong Sandbox. Build/test Release với `-warnaserror` trên Windows 11 Enterprise build 26100 đạt **0 cảnh báo, 0 lỗi và 255/255 test**. Chưa có CI cho ứng viên này.
+
+- [ZIP self-contained win-x64](<D:/ai_located/UsbGuard Post Demo 5c1367a/UsbGuard-win-x64-self-contained.zip>) có SHA-256 `4D85DDC26FB85BB765A54018F4D2A331952DD1C43BB75FF2358FF67E0AABF55C`. App và Worker đều kèm .NET Desktop Runtime 8.0.34. Đã đối chiếu 245 mục trong manifest Worker với ZIP. [Log đóng gói](<D:/ai_located/UsbGuard Post Demo 5c1367a/package-verification.log>)
+- Smoke từ Worker trích trực tiếp từ ZIP đạt sáu mẫu ghim, từ chối mẫu đã sửa, cả hai đối chứng đọc/kết nối đạt, Worker cô lập `File=DENIED` và không có kết nối loopback trong cửa sổ quan sát. [Log Worker trong ZIP](<D:/ai_located/UsbGuard Post Demo 5c1367a/packaged-worker-smoke.log>)
+- `9977c50` kiểm SID của client thật trên Windows sau khi đọc pipe, xác nhận đã kết thúc impersonation trước khi hỏi consent giả. SID không khớp và client ẩn danh đều thực hiện 0 lần xác nhận và 0 lần ghi giả. Test dùng một tài khoản Windows ở hai đầu. UAC, Hello và hai tài khoản riêng vẫn chờ lab.
+- `5c1367a` bổ sung preview đọc riêng A1:B2 trong XLSX mẫu và hai hộp văn bản trong PPTX mẫu. PowerShell 5.1 đã chạy phần đọc từ lệnh Sandbox tạo ra và xác nhận từ chối nội dung sửa. Phiên guest thử chưa cho tín hiệu xác nhận nội dung và công cụ điều khiển cửa sổ báo thiếu native pipe. Hai định dạng vẫn chờ nghiệm thu guest trước khi đưa vào màn hình chọn tệp. [Profile QA chỉ đọc](<D:/ai_located/UsbGuard Post Demo 5c1367a/Office Sandbox QA/view.wsb>)
+
 ## Snapshot và kiểm tra
 
 Nhánh `integration/usb-safe-import-post-demo` bắt đầu từ bản công bố `9339bff`. Snapshot mã đã kiểm tra là `ffb358d`. Bản demo và [PR #11](https://github.com/tuandatng3838-debug/usb-safe-import/pull/11) vẫn ở `9339bff`. Các commit của nhánh hậu demo đang ở máy phát triển.
