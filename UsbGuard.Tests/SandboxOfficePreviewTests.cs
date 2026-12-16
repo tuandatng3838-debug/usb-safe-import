@@ -152,7 +152,8 @@ public class SandboxOfficePreviewTests
         start.Environment["USB_PREVIEW_APPROVED"] = approved;
         start.Environment["USB_PREVIEW_CHANGED"] = changed;
         using var process = Process.Start(start) ?? throw new IOException("Could not start Windows PowerShell.");
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        // A cold Windows PowerShell startup and assembly load on the hosted runner can exceed 15 seconds.
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         var output = process.StandardOutput.ReadToEndAsync(deadline.Token);
         var error = process.StandardError.ReadToEndAsync(deadline.Token);
         try { await process.WaitForExitAsync(deadline.Token); }
