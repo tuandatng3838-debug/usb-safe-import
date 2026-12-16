@@ -6,7 +6,9 @@ namespace UsbGuard.Core;
 internal static class DemoPptx
 {
     internal const string SlidePath = "ppt/slides/slide1.xml";
-    internal static readonly XName TextName = XName.Get("t", "http://schemas.openxmlformats.org/drawingml/2006/main");
+    internal const string Presentation = "http://schemas.openxmlformats.org/presentationml/2006/main";
+    internal const string Drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+    internal static readonly XName TextName = XName.Get("t", Drawing);
     static readonly (IReadOnlyDictionary<string, string> Parts, string Slide) Template = ReadTemplate();
 
     internal static IReadOnlyDictionary<string, string> FixedParts => Template.Parts;

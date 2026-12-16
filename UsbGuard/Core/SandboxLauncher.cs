@@ -37,9 +37,11 @@ public static class SandboxLauncher
             throw new InvalidDataException("Nhóm tệp mở trong Windows Sandbox không hợp lệ.");
         string host = SecurityElement.Escape(Path.GetFullPath(cleanFolder));
         string list = string.Join(", ", fixtures.Select(id => $"'{GuestFolder}\\{DemoFixtures.Get(id).Name}'"));
+        string office = fixtures.Any(id => DemoFixtures.Get(id).IsOffice) ? OfficePreviewScript : "";
         string script = $$"""
             Add-Type -AssemblyName System.Windows.Forms
             Add-Type -AssemblyName System.Drawing
+            {{office}}
             [System.Windows.Forms.Application]::EnableVisualStyles()
             $form = New-Object System.Windows.Forms.Form
             $form.Text = 'USB Guard - Windows Sandbox'
@@ -53,48 +55,22 @@ public static class SandboxLauncher
                     $page = New-Object System.Windows.Forms.TabPage
                     $page.Text = [System.IO.Path]::GetFileName($path)
                     $extension = [System.IO.Path]::GetExtension($path)
-                    if ($extension -eq '.docx') {
+                    if ($extension -in @('.docx', '.xlsx', '.pptx')) {
                         $preview = New-Object System.Windows.Forms.TextBox
                         $preview.Dock = 'Fill'
                         $preview.Multiline = $true
                         $preview.ReadOnly = $true
                         $preview.ScrollBars = 'Vertical'
-                        $preview.AccessibleName = 'Rebuilt DOCX text'
+                        $format = $extension.Substring(1).ToUpperInvariant()
+                        $preview.AccessibleName = "Rebuilt $format preview"
                         try {
-                            Add-Type -AssemblyName System.IO.Compression.FileSystem
-                            if ([System.IO.FileInfo]::new($path).Length -gt {{DemoOfficePackage.MaxBytes}}) { throw 'DOCX too large' }
-                            $zip = [System.IO.Compression.ZipFile]::OpenRead($path)
-                            try {
-                                $part = $zip.GetEntry('{{DemoDocxText.DocumentPath}}')
-                                if ($null -eq $part -or $part.Length -gt {{DemoOfficePackage.MaxBytes}}) { throw 'Invalid document part' }
-                                $settings = New-Object System.Xml.XmlReaderSettings
-                                $settings.DtdProcessing = 'Prohibit'
-                                $settings.XmlResolver = $null
-                                $settings.MaxCharactersInDocument = {{DemoOfficePackage.MaxBytes}}
-                                $settings.CloseInput = $true
-                                $reader = [System.Xml.XmlReader]::Create($part.Open(), $settings)
-                                try {
-                                    $document = New-Object System.Xml.XmlDocument
-                                    $document.XmlResolver = $null
-                                    $document.Load($reader)
-                                } finally { $reader.Dispose() }
-                            } finally { $zip.Dispose() }
-                            $ns = New-Object System.Xml.XmlNamespaceManager($document.NameTable)
-                            $ns.AddNamespace('w', '{{DemoDocxText.Word}}')
-                            $paragraphs = @($document.SelectNodes('/w:document/w:body/w:p/w:r/w:t', $ns) |
-                                ForEach-Object { $_.InnerText })
-                            $bytes = [Text.Encoding]::UTF8.GetBytes(($paragraphs -join "`n"))
-                            $sha = [Security.Cryptography.SHA256]::Create()
-                            try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') }
-                            finally { $sha.Dispose() }
-                            if ($hash -ne '{{DemoFixtureManifest.DocxTextHash}}') { throw 'Unexpected DOCX text' }
-                            $preview.Lines = $paragraphs
-                        } catch { $preview.Text = 'Could not display this DOCX.' }
+                            $preview.Lines = @(Read-RebuiltOfficePreview $path)
+                        } catch { $preview.Text = "Could not display this $format." }
                         $page.Controls.Add($preview)
                         $tabs.TabPages.Add($page)
                         continue
                     }
-                    if ($extension -in @('.pdf', '.xlsx', '.pptx')) {
+                    if ($extension -eq '.pdf') {
                         $open = New-Object System.Windows.Forms.Button
                         $open.Text = 'Open in the Sandbox viewer'
                         $open.AutoSize = $true
@@ -153,4 +129,88 @@ public static class SandboxLauncher
   </LogonCommand>
 </Configuration>";
     }
+
+    static string OfficePreviewScript => $$"""
+        function Read-RebuiltOfficePreview($path) {
+            $extension = [IO.Path]::GetExtension($path)
+            switch ($extension) {
+                '.docx' {
+                    $partName = '{{DemoDocxText.DocumentPath}}'
+                    $pin = '{{DemoFixtureManifest.DocxTextHash}}'
+                }
+                '.xlsx' {
+                    $partName = '{{DemoXlsx.WorksheetPath}}'
+                    $pin = '{{DemoFixtureManifest.XlsxValuesHash}}'
+                }
+                '.pptx' {
+                    $partName = '{{DemoPptx.SlidePath}}'
+                    $pin = '{{DemoFixtureManifest.PptxTextHash}}'
+                }
+                default { throw 'Unsupported Office preview' }
+            }
+            Add-Type -AssemblyName System.IO.Compression -ErrorAction Stop
+            $file = [IO.File]::OpenRead($path)
+            try {
+                if ($file.Length -gt {{DemoOfficePackage.MaxBytes}}) { throw 'Office package too large' }
+                $zip = [IO.Compression.ZipArchive]::new($file, [IO.Compression.ZipArchiveMode]::Read, $true)
+                try {
+                    $part = $zip.GetEntry($partName)
+                    if ($null -eq $part -or $part.Length -gt {{DemoOfficePackage.MaxBytes}}) { throw 'Invalid Office part' }
+                    $settings = [Xml.XmlReaderSettings]::new()
+                    $settings.DtdProcessing = 'Prohibit'
+                    $settings.XmlResolver = $null
+                    $settings.MaxCharactersInDocument = {{DemoOfficePackage.MaxBytes}}
+                    $settings.CloseInput = $true
+                    $reader = [Xml.XmlReader]::Create($part.Open(), $settings)
+                    try {
+                        $document = [Xml.XmlDocument]::new()
+                        $document.XmlResolver = $null
+                        $document.Load($reader)
+                    } finally { $reader.Dispose() }
+                } finally { $zip.Dispose() }
+            } finally { $file.Dispose() }
+
+            $ns = [Xml.XmlNamespaceManager]::new($document.NameTable)
+            switch ($extension) {
+                '.docx' {
+                    $ns.AddNamespace('w', '{{DemoDocxText.Word}}')
+                    $lines = @($document.SelectNodes('/w:document/w:body/w:p/w:r/w:t', $ns) |
+                        ForEach-Object { $_.InnerText })
+                }
+                '.xlsx' {
+                    $ns.AddNamespace('s', '{{DemoXlsx.Spreadsheet}}')
+                    $rows = '/s:worksheet/s:sheetData/s:row'
+                    $cells = @(
+                        "$rows[@r='1']/s:c[@r='A1' and @t='inlineStr']/s:is/s:t"
+                        "$rows[@r='1']/s:c[@r='B1' and @t='inlineStr']/s:is/s:t"
+                        "$rows[@r='2']/s:c[@r='A2' and @t='inlineStr']/s:is/s:t"
+                        "$rows[@r='2']/s:c[@r='B2' and @t='n']/s:v"
+                    )
+                    $values = @(foreach ($cell in $cells) {
+                        $nodes = $document.SelectNodes($cell, $ns)
+                        if ($nodes.Count -ne 1 -or $nodes[0].InnerText -match '[\p{Cc}]') { throw 'Invalid workbook cell' }
+                        $nodes[0].InnerText
+                    })
+                    $lines = @(
+                        ($values[0..1] -join "`t")
+                        ($values[2..3] -join "`t")
+                    )
+                }
+                '.pptx' {
+                    $ns.AddNamespace('p', '{{DemoPptx.Presentation}}')
+                    $ns.AddNamespace('a', '{{DemoPptx.Drawing}}')
+                    $boxes = "/p:sld/p:cSld/p:spTree/p:sp[p:nvSpPr/p:cNvSpPr/@txBox='1']/p:txBody/a:p/a:r/a:t"
+                    $lines = @($document.SelectNodes($boxes, $ns) | ForEach-Object { $_.InnerText })
+                    if ($lines.Count -ne 2) { throw 'Invalid slide text' }
+                }
+            }
+            $bytes = [Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))
+            if ($bytes.Length -gt {{DemoOfficePackage.MaxPayload}}) { throw 'Office text exceeds quota' }
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { $hash = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '') }
+            finally { $sha.Dispose() }
+            if ($hash -ne $pin) { throw 'Unexpected Office text' }
+            $lines
+        }
+        """;
 }
