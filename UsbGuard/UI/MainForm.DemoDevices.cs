@@ -133,14 +133,7 @@ public partial class MainForm
         }
     }
 
-    bool IsWindowsAttachmentCurrent(DeviceSnapshot device, (long Unknown, long Root) revision)
-    {
-        if (!_deviceSource.CanObserveVolumeChanges ||
-            device is not { VolumeRoot: string root, VolumeId: string volumeId } ||
-            Volatile.Read(ref _demoWindowsAttachment)?.SessionId != device.SessionId ||
-            revision != VolumeRevision(root))
-            return false;
-        return string.Equals(volumeId, UsbMonitor.GetVolumeId(root), StringComparison.OrdinalIgnoreCase) &&
-            _deviceSource.CanObserveVolumeChanges && revision == VolumeRevision(root);
-    }
+    bool IsWindowsAttachmentCurrent(DeviceSnapshot device, (long Unknown, long Root) revision) =>
+        Volatile.Read(ref _demoWindowsAttachment)?.SessionId == device.SessionId &&
+        _sessions.IsCurrentVolume(device, revision, _deviceSource);
 }

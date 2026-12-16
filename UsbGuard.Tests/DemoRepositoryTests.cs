@@ -87,6 +87,64 @@ public class DemoRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task UsbDetachWhileReadingSecondSnapshotDiscardsFirstStagedOutput()
+    {
+        using var repo = Open();
+        const string driveRoot = @"E:\";
+        var drive = new DeviceSnapshot(Guid.Empty, "PnP-A", "1234", "5678", null, driveRoot, true, "volume-A");
+        var sessions = new AttachmentSessions();
+        using var source = new UsbDeviceSourceTests.FakeUsbDeviceSource
+        {
+            Lookup = _ => new UsbDriveInfo("USB", "", drive, [drive.PnpInstanceId])
+        };
+        source.VolumeChanged += sessions.RecordVolumeChange;
+        source.Start();
+        var attached = Assert.Single(sessions.Refresh([drive]));
+        Assert.True(sessions.AllowOnce(attached.SessionId));
+        var approval = sessions.BeginImport(attached.SessionId, remembered: false);
+        Assert.Equal(DecisionReason.AllowedOnce, approval);
+        var revision = sessions.VolumeRevision(driveRoot);
+        bool SameAttachment() => sessions.IsCurrentVolume(attached, revision, source);
+        var origin = new DemoOrigin(false, attached.SessionId, approval);
+        int workerCalls = 0;
+        var import = new DemoImport(repo, (_, input, _) =>
+        {
+            workerCalls++;
+            return Task.FromResult(DemoFixtureTests.InflatePixels(input));
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => import.RunUsbPngAsync(
+            ["gold-circle.png", "green-square.png"], async (name, token) =>
+            {
+                if (name == "green-square.png")
+                {
+                    Assert.Single(Directory.GetFiles(Path.Combine(root, "staging"), "*", SearchOption.AllDirectories));
+                    using var snapshot = new DetachingSnapshot(() => source.RaiseVolumeChanged(driveRoot));
+                    return await LabPngSnapshot.ReadAsync(snapshot, SameAttachment, token);
+                }
+                return await DemoFixtures.ReadAsync(DemoFixtures.Get(DemoFixtureId.GoldCircle), token);
+            }, SameAttachment, origin, CancellationToken.None));
+
+        Assert.Equal(1, workerCalls);
+        Assert.True(sessions.TryApplyVolumeChange(out _));
+        Assert.False(sessions.IsReadable(attached.SessionId));
+        Assert.Null(repo.Latest());
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "staging")));
+        Assert.Empty(Directory.GetDirectories(Path.Combine(root, "published")));
+        Assert.True(repo.VerifyAudit().Valid);
+    }
+
+    sealed class DetachingSnapshot(Action detach) : MemoryStream([1, 2, 3])
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = base.ReadAsync(buffer, cancellationToken);
+            detach();
+            return read;
+        }
+    }
+
+    [Fact]
     public async Task LaunchUsesOnlyTwoVerifiedFilesAndRestartsWithPendingLease()
     {
         Guid leaseId;

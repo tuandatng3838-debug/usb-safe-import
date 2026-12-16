@@ -6,6 +6,61 @@ public sealed class AttachmentSessions
     readonly Dictionary<string, DeviceSnapshot> current = new(StringComparer.OrdinalIgnoreCase);
     readonly HashSet<Guid> allowedOnce = new();
 
+    readonly object changeLock = new();
+    readonly Queue<string?> pendingChanges = new();
+    readonly Dictionary<string, long> rootRevisions = new(StringComparer.OrdinalIgnoreCase);
+    long revision;
+    long unknownRootRevision;
+
+    internal long Revision
+    {
+        get { lock (changeLock) return revision; }
+    }
+
+    internal void RecordVolumeChange(string? root)
+    {
+        lock (changeLock)
+        {
+            revision++;
+            if (root is null) unknownRootRevision = revision;
+            else rootRevisions[root.TrimEnd('\\')] = revision;
+            pendingChanges.Enqueue(root);
+        }
+    }
+
+    // Volume events are recorded on background threads. Apply them on the UI thread.
+    internal bool TryApplyVolumeChange(out string? root)
+    {
+        lock (changeLock)
+        {
+            if (!pendingChanges.TryDequeue(out root)) return false;
+        }
+        Invalidate(root);
+        return true;
+    }
+
+    internal T ReadObservation<T>(Func<T> read, string? root)
+    {
+        try { return read(); }
+        catch
+        {
+            RecordVolumeChange(root);
+            throw;
+        }
+    }
+
+    internal (long Unknown, long Root) VolumeRevision(string root)
+    {
+        lock (changeLock) return (unknownRootRevision, rootRevisions.GetValueOrDefault(root.TrimEnd('\\')));
+    }
+
+    internal bool IsCurrentVolume(DeviceSnapshot device, (long Unknown, long Root) expected, IUsbDeviceSource source) =>
+        source.CanObserveVolumeChanges &&
+        device is { VolumeRoot: string root, VolumeId: string volumeId } &&
+        expected == VolumeRevision(root) &&
+        string.Equals(volumeId, source.GetVolumeId(root), StringComparison.OrdinalIgnoreCase) &&
+        source.CanObserveVolumeChanges && expected == VolumeRevision(root);
+
     public IReadOnlyList<DeviceSnapshot> Refresh(IEnumerable<DeviceSnapshot> volumes)
     {
         var next = new Dictionary<string, DeviceSnapshot>(StringComparer.OrdinalIgnoreCase);

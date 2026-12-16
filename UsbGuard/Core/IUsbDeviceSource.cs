@@ -14,6 +14,9 @@ public interface IUsbDeviceSource : IDisposable
 
     // Returns null when there is no matching USB drive at the requested root.
     UsbDriveInfo? GetDriveInfo(string root);
+
+    // Fast mount check during a snapshot. Returns null when the root is unavailable.
+    string? GetVolumeId(string root);
 }
 
 public record UsbDriveInfo(string Model, string Label, DeviceSnapshot Device, IReadOnlyList<string> PnpAncestors,

@@ -134,6 +134,8 @@ public sealed class UsbMonitor : IUsbDeviceSource
         return null;
     }
 
+    string? IUsbDeviceSource.GetVolumeId(string root) => GetVolumeId(root);
+
     internal static string? GetVolumeId(string root)
     {
         var name = new StringBuilder(64);

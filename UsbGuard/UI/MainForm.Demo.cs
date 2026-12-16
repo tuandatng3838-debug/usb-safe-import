@@ -267,9 +267,9 @@ public partial class MainForm
             DemoRun run;
             if (windows is { VolumeRoot: string root, VolumeId: string volumeId })
             {
-                var revision = VolumeRevision(root);
+                var revision = _sessions.VolumeRevision(root);
                 if (await RevalidateVolumeAsync(windows) is null ||
-                    revision != VolumeRevision(root) ||
+                    revision != _sessions.VolumeRevision(root) ||
                     _sessions.BeginImport(windows.SessionId, _deviceTrust.IsRemembered(windows),
                         _deviceSource.CanObserveVolumeChanges) is not { } decision)
                     throw new OperationCanceledException();

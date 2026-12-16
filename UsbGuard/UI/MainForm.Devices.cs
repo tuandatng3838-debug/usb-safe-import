@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using UsbGuard.Core;
 
 namespace UsbGuard.UI;
@@ -7,8 +6,6 @@ public partial class MainForm
 {
     readonly IUsbDeviceSource _deviceSource;
     readonly AttachmentSessions _sessions = new();
-    readonly ConcurrentQueue<string?> _volumeChanges = new();
-    readonly ConcurrentDictionary<string, long> _rootRevisions = new(StringComparer.OrdinalIgnoreCase);
     readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 800 };
     readonly ListView _devices = MakeList("Ổ USB", "Thiết bị", "Quyết định của ứng dụng", "Trạng thái Windows");
     readonly Button _allowOnce = new() { Text = "Chỉ dùng lần này", AutoSize = true };
@@ -18,8 +15,6 @@ public partial class MainForm
     readonly Label _deviceHint = new() { AutoSize = true, Dock = DockStyle.Fill };
     readonly TextBox _pnpInstance = new() { ReadOnly = true, Dock = DockStyle.Fill, AccessibleName = "Mã thiết bị PnP" };
     readonly DeviceTrustStore _deviceTrust;
-    long _volumeRevision;
-    long _unknownRootRevision;
     bool _refreshingDevices;
     bool _refreshAgain;
     bool _hasDeviceInventory;
@@ -106,15 +101,9 @@ public partial class MainForm
 
     void OnVolumeChanged(string? root)
     {
-        if (root is null) Interlocked.Increment(ref _unknownRootRevision);
-        else _rootRevisions.AddOrUpdate(root.TrimEnd('\\'), 1, static (_, previous) => previous + 1);
-        _volumeChanges.Enqueue(root);
-        Interlocked.Increment(ref _volumeRevision);
+        _sessions.RecordVolumeChange(root);
         QueueDeviceRefresh();
     }
-
-    (long Unknown, long Root) VolumeRevision(string root) =>
-        (Interlocked.Read(ref _unknownRootRevision), _rootRevisions.GetValueOrDefault(root.TrimEnd('\\')));
 
     void QueueDeviceRefresh()
     {
@@ -135,9 +124,8 @@ public partial class MainForm
     bool ApplyVolumeChanges()
     {
         bool changed = false;
-        while (_volumeChanges.TryDequeue(out string? root))
+        while (_sessions.TryApplyVolumeChange(out string? root))
         {
-            _sessions.Invalidate(root);
             InvalidateDemoWindowsVolume(root);
             foreach (ListViewItem item in _devices.Items.Cast<ListViewItem>().ToArray())
             {
@@ -165,11 +153,11 @@ public partial class MainForm
             do
             {
                 _refreshAgain = false;
-                long revision = Interlocked.Read(ref _volumeRevision);
+                long revision = _sessions.Revision;
                 ApplyVolumeChanges();
-                var inventory = await Task.Run(_deviceSource.Enumerate);
+                var inventory = await Task.Run(() => _sessions.ReadObservation(_deviceSource.Enumerate, root: null));
                 if (_deviceMonitoringClosed) return;
-                if (ApplyVolumeChanges() || revision != Interlocked.Read(ref _volumeRevision))
+                if (ApplyVolumeChanges() || revision != _sessions.Revision)
                 {
                     _refreshAgain = true;
                     continue;
@@ -190,8 +178,8 @@ public partial class MainForm
         catch (Exception ex)
         {
             if (_deviceMonitoringClosed) return;
-            _sessions.Invalidate(null);
-            InvalidateDemoWindowsVolume(null);
+            _sessions.RecordVolumeChange(null);
+            ApplyVolumeChanges();
             RenderDevices([]);
             _deviceHint.Text = "Không đọc được danh sách thiết bị Windows. Chọn Dò lại.";
             Log("Không đọc được danh sách thiết bị Windows. " + ex.Message);
@@ -341,18 +329,37 @@ public partial class MainForm
             device is not { VolumeRoot: string root, VolumeReadable: true } || !_sessions.IsReadable(device.SessionId))
             return null;
 
-        var revision = VolumeRevision(root);
-        UsbDriveInfo? observed = await Task.Run(() => _deviceSource.GetDriveInfo(root));
+        var revision = _sessions.VolumeRevision(root);
+        UsbDriveInfo? observed;
+        try
+        {
+            observed = await Task.Run(() => _sessions.ReadObservation(() => _deviceSource.GetDriveInfo(root), root));
+        }
+        catch
+        {
+            if (!_deviceMonitoringClosed)
+            {
+                ApplyVolumeChanges();
+                UpdateDeviceControls();
+                QueueDeviceRefresh();
+            }
+            throw;
+        }
         if (_deviceMonitoringClosed) return null;
         ApplyVolumeChanges();
-        if (!_deviceSource.CanObserveVolumeChanges || !_sessions.IsReadable(device.SessionId) || revision != VolumeRevision(root))
+        if (!_deviceSource.CanObserveVolumeChanges || !_sessions.IsReadable(device.SessionId) || revision != _sessions.VolumeRevision(root))
             return null;
         if (observed is not null && AttachmentSessions.Matches(device, observed.Device)) return device;
 
+        InvalidateUnverifiedVolume(root);
+        return null;
+    }
+
+    void InvalidateUnverifiedVolume(string root)
+    {
         OnVolumeChanged(root);
         ApplyVolumeChanges();
         UpdateDeviceControls();
-        return null;
     }
 
     // The import entry point consumes one-time approval after revalidating the selected volume.
