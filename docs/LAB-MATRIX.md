@@ -56,3 +56,13 @@ Device Installation Restrictions khống chế việc cài hoặc cập nhật t
 Windows backend cần phê duyệt và nghiệm thu trước khi bật. Chạy simulation và CI với dữ liệu giả hoặc mẫu ghim, không sửa Group Policy, Registry policy hoặc thiết bị, không cài service, không nâng quyền. Fake authorization chỉ dùng trong test. Dừng khi phát hiện lỗi bảo mật hoặc không thể xác minh kết quả.
 
 Mỗi issue ghi SHA, lệnh và kết quả, phạm vi dữ liệu, trạng thái theo từng ca và phần còn chờ. QA dùng cùng SHA, chỉ trả lại tiêu chí chưa đạt.
+
+## Nghiệm thu trình xem và đóng gói hậu demo
+
+| Hạng mục | Trạng thái | Bằng chứng |
+| --- | --- | --- |
+| DOCX, XLSX và PPTX mẫu trong Windows Sandbox | `VM_VERIFIED` | Guest thật hiển thị đủ ba tab chỉ đọc với nội dung đã ghim. Share từ chối ghi. Kiểm trên profile được sinh bởi trình xem, có gắn phép đo lúc hiển thị. |
+| Gói hậu demo `1e066ce` trong guest không có .NET chia sẻ | `VM_VERIFIED` cho startup và chọn mẫu | Cửa sổ mở bằng runtime kèm ZIP và liệt kê đủ bảy mẫu trong USB mô phỏng. 256/256 test Release trên host, smoke Worker từ ZIP đạt. |
+| ZIP demo `9339bff` trong guest không có .NET chia sẻ | `VM_VERIFIED` cho startup | Đối chiếu 735 tệp và xác nhận CoreCLR nạp từ gói. Guest là Enterprise build 26100 có `MpCmdRun.exe`; PP-E1 trên Pro và PP-E2 vẫn chờ. |
+
+[Commit, hash và log từng ca](handoffs/post-demo.md)
