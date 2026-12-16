@@ -62,6 +62,7 @@ Mỗi issue ghi SHA, lệnh và kết quả, phạm vi dữ liệu, trạng thá
 | Hạng mục | Trạng thái | Bằng chứng |
 | --- | --- | --- |
 | DOCX, XLSX và PPTX mẫu trong Windows Sandbox | `VM_VERIFIED` | Guest thật hiển thị đủ ba tab chỉ đọc với nội dung đã ghim. Share từ chối ghi. Kiểm trên profile được sinh bởi trình xem, có gắn phép đo lúc hiển thị. |
+| Mạng trên profile Office do ứng dụng tạo | `VM_VERIFIED` | Guest không có giao diện hoạt động ngoài loopback và không có tuyến mặc định IPv4/IPv6. TCP từ guest thất bại trong khi đối chứng host trên cùng điểm thử thành công. |
 | Gói hậu demo `1e066ce` trong guest không có .NET chia sẻ | `VM_VERIFIED` cho startup và chọn mẫu | Cửa sổ mở bằng runtime kèm ZIP và liệt kê đủ bảy mẫu trong USB mô phỏng. 256/256 test Release trên host, smoke Worker từ ZIP đạt. |
 | ZIP demo `9339bff` trong guest không có .NET chia sẻ | `VM_VERIFIED` cho startup | Đối chiếu 735 tệp và xác nhận CoreCLR nạp từ gói. Guest là Enterprise build 26100 có `MpCmdRun.exe`; PP-E1 trên Pro và PP-E2 vẫn chờ. |
 
