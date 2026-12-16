@@ -30,6 +30,37 @@ public class SandboxOfficePreviewTests
         Assert.Equal("true", (string?)Assert.Single(config.Descendants("MappedFolder")).Element("ReadOnly"));
     }
 
+    [Fact]
+    public async Task SelectingEveryEmbeddedFixtureSharesOnlyTheSixApprovedOutputs()
+    {
+        var root = Directory.CreateTempSubdirectory("UsbGuard-preview-batch-");
+        try
+        {
+            using var repository = new DemoRepository(root.FullName, Path.Combine(root.FullName, "audit.db"));
+            var import = new DemoImport(repository, (fixture, input, _) => Task.FromResult(fixture.Id switch
+            {
+                DemoFixtureId.PlainDocx => LabDocxReader.Extract(input),
+                DemoFixtureId.ValuesXlsx => LabXlsxReader.Extract(input),
+                DemoFixtureId.TextPptx => LabPptxReader.Extract(input),
+                DemoFixtureId.RasterPdf => new byte[DemoFixtureManifest.PdfPayloadLength],
+                _ => DemoFixtureTests.InflatePixels(input)
+            }));
+            var origin = new DemoOrigin(true, Guid.NewGuid(), DecisionReason.AllowedOnce);
+            var run = await import.RunSimulatedAsync(Enum.GetValues<DemoFixtureId>(), origin, static () => true,
+                CancellationToken.None);
+
+            Assert.Equal(DemoFixtureId.TextFake, Assert.Single(run.Results, result => !result.CanOpen).FixtureId);
+            var lease = repository.PrepareView(run);
+            Assert.Equal(6, lease.Fixtures.Count);
+            Assert.Equal(6, Directory.GetFiles(lease.SharePath).Length);
+            var config = XDocument.Parse(SandboxLauncher.BuildConfiguration(lease.SharePath, lease.Fixtures));
+            var script = Decode(Assert.Single(config.Descendants("Command")).Value);
+            Assert.All(lease.Fixtures, id => Assert.Contains(DemoFixtureManifest.Get(id).Name, script));
+            Assert.DoesNotContain("text-fake.png", script);
+        }
+        finally { root.Delete(recursive: true); }
+    }
+
     [Theory]
     [InlineData(DemoFixtureId.PlainDocx, DemoDocxText.DocumentPath, "USB Safe Import",
         "USB Safe Import mẫu DOCX\nNội dung văn bản vô hại & dễ đối chiếu.")]

@@ -10,7 +10,8 @@ public partial class MainForm
     static readonly Color DemoTeal = Color.FromArgb(0, 98, 87);
     static readonly Color DemoWarning = Color.FromArgb(153, 83, 0);
     static readonly DemoFixtureId[] SimulatedFixtures =
-        [DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.TextFake, DemoFixtureId.RasterPdf, DemoFixtureId.PlainDocx];
+        [DemoFixtureId.GoldCircle, DemoFixtureId.GreenSquare, DemoFixtureId.TextFake, DemoFixtureId.RasterPdf,
+            DemoFixtureId.PlainDocx, DemoFixtureId.ValuesXlsx, DemoFixtureId.TextPptx];
     static readonly DeviceSnapshot SimulatedVolume = new(Guid.Empty, "SIMULATED-USB", null, null, null,
         @"simulation:\", true, "embedded-fixtures");
     readonly Panel _demoStart = new() { Dock = DockStyle.Fill };
