@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using UsbGuard.Core.Helper;
@@ -15,6 +17,32 @@ public class HelperPipeTests
     const string Version = "fake-policy-v1";
     static readonly HelperScope Apply = new(HelperOperation.Apply, Target, Version);
     static readonly HelperPolicyPlan Plan = new(Target, Version, [new("access", new("enabled"))]);
+
+    sealed class WindowsTheoryAttribute : TheoryAttribute
+    {
+        public WindowsTheoryAttribute()
+        {
+            if (!OperatingSystem.IsWindows()) Skip = "Requires a Windows pipe client token.";
+        }
+    }
+
+    // Both endpoints run as the same local user. Elevation and both factors remain simulated.
+    [WindowsTheory, SupportedOSPlatform("windows")]
+    [InlineData(TokenImpersonationLevel.Identification, true, true)]
+    [InlineData(TokenImpersonationLevel.Identification, false, false)]
+    [InlineData(TokenImpersonationLevel.Anonymous, true, false)]
+    public async Task WindowsPipeRequiresTheExpectedPeerBeforeConsent(TokenImpersonationLevel level,
+        bool matchingSid, bool accepted)
+    {
+        using var user = WindowsIdentity.GetCurrent();
+        var fixture = new Fixture(matchingSid ? user.User!.Value : "S-1-0-0", level);
+        var result = await fixture.RequestAsync(Apply, fixture.Issue(Apply));
+
+        Assert.Equal(accepted ? HelperDecision.Authorized : HelperDecision.InvalidPrincipal, result.Authorization);
+        Assert.Equal(accepted ? HelperRunStatus.Applied : HelperRunStatus.Denied, result.Status);
+        Assert.Equal(accepted ? 1 : 0, fixture.ConsentCalls);
+        Assert.Equal(accepted ? 1 : 0, fixture.Policy.Writes);
+    }
 
     [Fact]
     public async Task AuthorizedApplyVerifyAndRollbackUseServerConsent()
@@ -214,14 +242,25 @@ public class HelperPipeTests
     {
         readonly string name = "UsbGuard.Tests.Helper." + Guid.NewGuid().ToString("N");
         readonly HelperBaseline baseline = new(Version, [Target, OtherTarget], [], [Plan]);
-        readonly HelperElevatedContext principal = new(Sid, Sid, true, Guid.NewGuid());
+        readonly HelperElevatedContext principal;
+        readonly TokenImpersonationLevel peerLevel;
+        readonly bool verifyWindowsPeer;
         readonly HelperAuthorization authorization = new(TimeProvider.System);
         readonly HelperTransactions transactions;
         readonly HashSet<Guid> approvedNonces = [];
 
         internal PolicyBackend Policy { get; } = new();
 
-        internal Fixture() => transactions = new(authorization, Policy, new Journal());
+        internal int ConsentCalls { get; private set; }
+
+        internal Fixture(string? expectedWindowsSid = null, TokenImpersonationLevel level = TokenImpersonationLevel.None)
+        {
+            verifyWindowsPeer = expectedWindowsSid is not null;
+            string sid = expectedWindowsSid ?? Sid;
+            principal = new(sid, sid, true, Guid.NewGuid());
+            peerLevel = level;
+            transactions = new(authorization, Policy, new Journal());
+        }
 
         internal Guid Issue(HelperScope scope, bool approved = true)
         {
@@ -232,10 +271,19 @@ public class HelperPipeTests
             return nonce;
         }
 
-        (HelperFactorEvidence?, HelperFactorEvidence?) Consent(Guid nonce) => approvedNonces.Contains(nonce)
-            ? (new(HelperFactor.WindowsHello, true, Sid, principal.ElevatedSession, nonce),
-                new(HelperFactor.ApplicationPassword, true, Sid, principal.ElevatedSession, nonce))
-            : (null, null);
+        (HelperFactorEvidence?, HelperFactorEvidence?) Consent(Guid nonce)
+        {
+            if (verifyWindowsPeer && OperatingSystem.IsWindows())
+            {
+                using var impersonation = WindowsIdentity.GetCurrent(ifImpersonating: true);
+                Assert.Null(impersonation);
+            }
+            ConsentCalls++;
+            return approvedNonces.Contains(nonce)
+                ? (new(HelperFactor.WindowsHello, true, principal.ElevatedSid, principal.ElevatedSession, nonce),
+                    new(HelperFactor.ApplicationPassword, true, principal.ElevatedSid, principal.ElevatedSession, nonce))
+                : (null, null);
+        }
 
         internal Task<HelperRunResult> RequestAsync(HelperScope scope, Guid nonce) => SendAsync(Frame(Request(scope, nonce)));
 
@@ -248,12 +296,12 @@ public class HelperPipeTests
             HelperElevatedContext? connectionPrincipal = null)
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            var host = new HelperPipeHost(transactions, baseline, connectionPrincipal ?? principal, Consent);
+            var host = new HelperPipeHost(transactions, baseline, connectionPrincipal ?? principal, Consent, verifyWindowsPeer);
             var serving = host.ServeOneAsync(name, deadline.Token);
             try
             {
                 using var client = new NamedPipeClientStream(".", name, PipeDirection.InOut,
-                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, peerLevel);
                 await client.ConnectAsync(deadline.Token);
                 await client.WriteAsync(frame, deadline.Token);
                 return disconnect ? null : await JsonSerializer.DeserializeAsync<HelperRunResult>(client,

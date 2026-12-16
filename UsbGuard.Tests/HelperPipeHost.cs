@@ -1,5 +1,8 @@
 using System.Buffers.Binary;
 using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Security;
+using System.Security.Principal;
 using System.Text.Json;
 using UsbGuard.Core.Helper;
 
@@ -7,7 +10,8 @@ namespace UsbGuard.Tests;
 
 // Test-only endpoint. The fixture supplies the principal and consent independently of the request.
 internal sealed class HelperPipeHost(HelperTransactions transactions, HelperBaseline baseline,
-    HelperElevatedContext principal, Func<Guid, (HelperFactorEvidence? Hello, HelperFactorEvidence? Password)> consent)
+    HelperElevatedContext principal, Func<Guid, (HelperFactorEvidence? Hello, HelperFactorEvidence? Password)> consent,
+    bool verifyWindowsPeer)
 {
     internal const int MaxRequestBytes = 1024;
 
@@ -36,10 +40,35 @@ internal sealed class HelperPipeHost(HelperTransactions transactions, HelperBase
         if (payload.Length > 0 && Parse(payload) is { } request)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var (hello, password) = consent(request.Nonce);
-            result = transactions.Execute(request.Scope, principal, baseline, request.Nonce, hello, password);
+            if (verifyWindowsPeer && (!OperatingSystem.IsWindows() || !MatchesWindowsPeer(pipe)))
+                result = new(HelperDecision.InvalidPrincipal, HelperRunStatus.Denied);
+            else
+            {
+                var (hello, password) = consent(request.Nonce);
+                result = transactions.Execute(request.Scope, principal, baseline, request.Nonce, hello, password);
+            }
         }
         await JsonSerializer.SerializeAsync(pipe, result, cancellationToken: cancellationToken);
+    }
+
+    [SupportedOSPlatform("windows")]
+    bool MatchesWindowsPeer(NamedPipeServerStream pipe)
+    {
+        string? sid = null;
+        try
+        {
+            // Inspect the last writer only inside this callback. Never fall back to the server token.
+            pipe.RunAsClient(() =>
+            {
+                using var peer = WindowsIdentity.GetCurrent(ifImpersonating: true);
+                sid = peer?.User?.Value;
+            });
+        }
+        catch (Exception error) when (error is SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return false;
+        }
+        return sid is not null && sid == principal.InitiatorSid;
     }
 
     static Request? Parse(byte[] payload)
