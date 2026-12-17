@@ -29,17 +29,19 @@ Work on {{ issue.identifier }} in the isolated checkout.
 
 {{ issue.description }}
 
-Read [AGENTS.md](AGENTS.md), [project status](docs/STATUS.md), and the latest
-handoff if this issue has one. If `/mnt/d/ai_located/AGENTS.md` exists, apply
+Read [AGENTS.md](AGENTS.md), the [project lookup tree](docs/WORK-TREE.md),
+[project status](docs/STATUS.md), and the latest handoff if this issue has one.
+If `/mnt/d/ai_located/AGENTS.md` exists, apply
 its workspace rules as well. Confirm the checkout and acceptance criteria
 before editing. Keep work in the issue checkout for review.
 
 The issue and its checkout carry the handoff between roles:
 
 1. Astra sets the acceptance criteria and marks the issue `symphony-ready`.
-2. The implementation agent works for one turn and reports the fields in
-   [Handoff format](#handoff-format). Keep working changes accessible in the
-   issue checkout. The maintainer can copy the report to the issue.
+2. The implementation agent works for one turn and follows the
+   [completion checklist](#task-completion). Keep working changes and the
+   handoff file in the issue checkout. The maintainer can copy the progress
+   summary to the issue.
 3. Astra changes the issue to `symphony-review` and assigns an independent QA
    agent to inspect the same snapshot. QA reports pass, a specific failure,
    or a test that still needs the Windows lab. Astra requeues only the failed
@@ -59,22 +61,37 @@ criteria, the exact snapshot to inspect, its diff, and the available evidence.
 
 **Start prompt**
 
-> Work on <issue or task brief>. Read AGENTS.md and docs/STATUS.md. Check the
-> Git state and read this task's latest handoff if available. State the
-> acceptance checks, then proceed within scope.
+> Work on <issue or task brief>. Read AGENTS.md, docs/WORK-TREE.md, and
+> docs/STATUS.md. Check the Git state and read this task's latest handoff if
+> available. State the acceptance checks, then proceed within scope.
 
 **Handoff prompt**
 
-> Check the current Git state and record a concise handoff using the format
-> below. Include checks that still need to run and the next concrete action.
+> Check the current Git state and follow the task completion checklist below.
+> Include checks that still need to run and the next concrete action.
+
+## Task completion
+
+After verification and before reporting a task complete or handing it to QA:
+
+1. Review the relevant entry in [the lookup tree](docs/WORK-TREE.md). Update
+   paths or links to source, tests, runbooks, or evidence that changed. If the
+   entry still applies, record that check in the handoff.
+2. Record task progress in the assigned issue when authorized, or in the
+   handoff's progress summary. Include acceptance items completed, items still
+   pending or blocked, and the next action. If the issue needs an update by the
+   maintainer, make the summary ready to copy. Update
+   [project status](docs/STATUS.md) when the verified baseline or a
+   project-wide blocker changes.
+3. Create or update the task's handoff file under `docs/handoffs/` using the
+   [format below](#handoff-format). Link the file in the completion report.
 
 ## Handoff format
 
-Use the issue as the durable handoff when available. If the issue cannot be
-updated from the chat, return the handoff to the maintainer. For a task without
-an issue, save it in `docs/handoffs/<task-id>.md`.
+Reuse the task's existing handoff file or create `docs/handoffs/<task-id>.md`.
+Include the issue link when one exists.
 
-- Task ID, goal, and acceptance items met or pending.
+- Task ID, goal, and progress on each acceptance item.
 - Checkout path and tested commit SHA. For uncommitted work, include the base
   SHA and the exact changed paths, including relevant untracked files.
 - Key changes and decisions needed to continue.
