@@ -34,6 +34,20 @@ Triển khai trên `integration/usb-safe-import-demo` trong worktree `C:/Users/z
    - **Thiếu file Worker.** Xóa một file Worker trong bản sao ZIP đã giải nén. App mở được và hướng dẫn **Giải nén lại toàn bộ gói ứng dụng**.
    - Ghi thêm các ca khi có môi trường. Thiếu Desktop Runtime dẫn đến thông báo từ .NET khi khởi chạy. VM thiếu nested virtualization báo Sandbox không khả dụng hoặc ghi lỗi mở và giữ kết quả. Windows ngôn ngữ khác ghi kết quả quét Defender thực tế. ARM64 ghi cảnh báo phạm vi x64 và kết quả chạy. Ca thiếu môi trường ghi `BLOCKED`.
 
+### Thu môi trường cho PP-E1 và PP-E2
+
+Trên máy thử, dùng PowerShell x64 dưới cùng tài khoản sẽ mở app. Lệnh lấy SHA-256 của ZIP, edition, build, kiến trúc, thời điểm khởi động, trạng thái Sandbox và sự hiện diện của trình quét theo đúng hai vị trí app sử dụng. Lưu JSON cùng ảnh và log từ ca UI. [Trạng thái tính năng Windows](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-optionalfeature) · [Thời điểm khởi động](https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-operatingsystem)
+
+```powershell
+.\tools\Get-PortableLabEvidence.ps1 -ZipPath '.\UsbGuard-win-x64-self-contained.zip' `
+    -ExpectedSha256 '16D2A93DA00A9E4D684861C8A4B60C0CC1D8D4F5D10BD571163A5EF6A050435E' |
+    ConvertTo-Json | Set-Content -Encoding utf8 '.\portable-environment.json'
+```
+
+- **PP-E1.** Xác nhận edition Pro x64 và `SandboxInstallState=Disabled`. Đối chiếu `LastBootUtc` với thời điểm người vận hành tắt tính năng để xác nhận đã khởi động lại sau thao tác.
+- **PP-E2.** Cả `DefenderPlatformScanner` và `DefenderProgramFilesScanner` phải là `Absent`. Nếu có giá trị `Unknown`, kiểm lại quyền đọc và trạng thái thư mục trên máy lab.
+- Đối chiếu hành vi app theo mục E rồi mới chấm kết quả. JSON ghi điều kiện máy và gói đang thử.
+
 ## F–H. Bằng chứng và điều kiện merge
 
 - **F · Phạm vi còn chờ.** Ghi trong PR rằng self-contained cần nghiệm thu riêng cho cả app và Worker trên máy chưa cài runtime. Ghi phụ thuộc phản hồi Defender tiếng Anh, USB vật lý, Group Policy và hoàn tác, cùng phép thử clipboard hai chiều trên profile Sandbox do app tạo.
