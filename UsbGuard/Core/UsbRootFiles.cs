@@ -35,17 +35,23 @@ internal static class UsbRootFiles
         if (handle.IsInvalid)
             throw new IOException("Không mở được tệp trên volume đã chọn.", new Win32Exception(Marshal.GetLastWin32Error()));
 
-        const int fileAttributeTagInfo = 9;
-        if (!GetFileInformationByHandleEx(handle, fileAttributeTagInfo, out var info, (uint)Marshal.SizeOf<AttributeTag>()))
-            throw new OperationCanceledException("Không xác minh được thuộc tính của tệp.",
-                new Win32Exception(Marshal.GetLastWin32Error()), cancel);
-        if ((info.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+        // FAT32 can reject FileAttributeTagInfo; only the handle attributes are needed.
+        FileAttributes attributes;
+        try
+        {
+            attributes = File.GetAttributes(handle);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new OperationCanceledException("Không xác minh được thuộc tính của tệp.", ex, cancel);
+        }
+        if ((attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw new InvalidDataException("Chỉ cho đọc tệp thường trong thư mục gốc USB.");
 
         var final = new StringBuilder(512);
         const uint normalizedVolumeGuidPath = 1;
         uint length = GetFinalPathNameByHandleW(handle, final, (uint)final.Capacity, normalizedVolumeGuidPath);
-        if (length == 0 || length >= final.Capacity || !IsExpectedFile(expected, final.ToString(), info.Attributes))
+        if (length == 0 || length >= final.Capacity || !IsExpectedFile(expected, final.ToString(), attributes))
             throw new OperationCanceledException("Handle không khớp tệp gốc trên volume đã chọn.", cancel);
 
         using var stream = new FileStream(handle, FileAccess.Read, bufferSize: 65536, isAsync: true);
@@ -73,21 +79,9 @@ internal static class UsbRootFiles
             throw new InvalidDataException("Thiếu định danh volume Windows đã xác minh.");
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    struct AttributeTag
-    {
-        public FileAttributes Attributes;
-        public uint ReparseTag;
-    }
-
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security,
         uint disposition, uint flags, IntPtr template);
-
-    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    static extern bool GetFileInformationByHandleEx(SafeFileHandle handle, int informationClass,
-        out AttributeTag information, uint size);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     static extern uint GetFinalPathNameByHandleW(SafeFileHandle handle, StringBuilder path, uint capacity, uint flags);
