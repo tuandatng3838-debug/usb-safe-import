@@ -2,6 +2,12 @@
 
 Nhánh [integration/usb-safe-import-post-demo](https://github.com/tuandatng3838-debug/usb-safe-import/tree/integration/usb-safe-import-post-demo) đã được đẩy lên GitHub. Phạm vi demo đã có bản dựng, test và bằng chứng chạy thật. Nghiệm thu phát hành vẫn chờ hai ca Portable Preflight của PR #11 và các ca Windows lab bên dưới.
 
+## Tiếp nhận công việc
+
+1. Dùng bản demo công bố `demo-2026-12-15` khi trình diễn. Nhánh hậu demo chứa SIM-01–09, bản dựng self-contained và bằng chứng Windows CI **256/256**. Video đã có trong repo. [Bản demo](https://github.com/tuandatng3838-debug/usb-safe-import/releases/tag/demo-2026-12-15) · [Video](usb-safe-import-demo.mp4)
+2. Khi có tài khoản lab sạch, chạy mục C trọn luồng qua giao diện. Sau đó thu bằng chứng PP-E1 trên Windows Pro đã tắt Sandbox rồi reboot và PP-E2 trên máy thiếu `MpCmdRun.exe`. PP-E3 đã đạt. Giữ PR #11 mở đến khi đủ tiêu chí merge. [Checklist Portable Preflight](../Checklist-Portable-Preflight.md) · [PR #11](https://github.com/tuandatng3838-debug/usb-safe-import/pull/11)
+3. Dùng Windows guest hoặc máy lab cho USB/PnP. UAC/Hello, Device Control và áp dụng rồi hoàn tác policy cần tài khoản, cấu hình và thiết bị thử tương ứng trong ma trận. [Ma trận nghiệm thu](../LAB-MATRIX.md)
+
 ## Luồng nhập và mở PNG từ gói CI
 
 - Ngày 17/12, trên Windows 11 Enterprise build 26100, bộ kiểm tra gọi luồng nhập USB mô phỏng của chính App và Worker trích từ ZIP CI có SHA-256 bên dưới. SQLite và thư mục đầu ra được tạo riêng. Phiên **4d79b7dcf4894db48ec0b87c30ec2ddf** ghi nhận Defender thật trả `NoDetection` cho `gold-circle.png`. Worker dựng lại ảnh với SHA-256 `736675F5F17D0D072E2CE86B704EB8A0ACDA1F87821119E22E6B4A7C15E134C1`. `text-fake.png` bị từ chối do sai chữ ký PNG và không có đầu ra. [Log kiểm tra](<D:/ai_located/UsbGuard CI 49851915879/Live intake verification/Evidence/live-intake.log>)
@@ -92,6 +98,10 @@ Snapshot mã tiếp theo `b54c6b27a85b586f559bd8107252608fd8eb80ec` đạt **248
 - Profile của bản phát hành chạy qua Windows Sandbox CLI. Guest hiển thị tab `gold-circle.png`, có đúng một tệp khớp SHA-256 và từ chối ghi. Probe của bản phát hành nhận diện Sandbox đang chạy và giữ phiên xem. Sau khi Sandbox đóng và qua thời gian chờ, xác nhận đóng xóa share và cho phép chuẩn bị phiên xem mới. [Log Sandbox](<D:/ai_located/UsbGuard PR11 Final Preflight 9339bff/Isolated release intake/Evidence/release-sandbox.log>)
 - PDF một trang khớp SQLite về mã phiên, mã phiên gắn, quyền **Chỉ dùng lần này**, hai quyết định tệp, lý do, SHA-256 và trạng thái **Đã xác nhận đóng**. Xác minh chuỗi audit đạt, báo cáo ghi bảy sự kiện. Đã kiểm tra trang render. SHA-256 PDF `CFBE2D56CCC87080DFA0B228E4D90E91FE53FA9558C04F0908671E332863E9F0`. [PDF](<D:/ai_located/UsbGuard PR11 Final Preflight 9339bff/Isolated release intake/Evidence/USB-Safe-Import-21687fee6206456eba41658f607ea7cf.pdf>) · [Log đối chiếu](<D:/ai_located/UsbGuard PR11 Final Preflight 9339bff/Isolated release intake/Evidence/report-comparison.log>)
 - Mục C còn bước chạy liền mạch qua giao diện của đúng ZIP trên tài khoản lab sạch, gồm kiểm tra sáu điều kiện, nút mở sau khi đóng và hộp thoại lưu PDF. Phép thử trên dùng bộ kiểm tra gọi mã bản phát hành và CLI để giữ dữ liệu tài khoản phát triển nguyên vẹn.
+
+## Worker của ZIP phát hành 9339bff
+
+Mục D đã có bằng chứng smoke AppContainer trên đúng ZIP demo. Bộ smoke được build từ `9339bff7dacf639677bba573b77748be40343fd0`. Đối chiếu SHA-256 của 246 tệp Worker với ZIP phát hành. Trên host Windows và guest Windows Sandbox build 26100 x64 chưa có `dotnet.exe` hệ thống, sáu mẫu ghim đạt, mẫu sửa và PNG giả bị từ chối, cả hai lượt đối chứng loopback thành công. Worker cô lập báo `File=DENIED` và `Loopback=TIMEOUT`. Listener không nhận kết nối trong cửa sổ quan sát. Hai ca mở PDF và DOCX qua giao diện trên đúng ZIP vẫn nằm trong checklist D. [Log nguồn](<D:/ai_located/UsbGuard PR11 Final Preflight 9339bff/Exact release Worker smoke/source.log>) · [Log host](<D:/ai_located/UsbGuard PR11 Final Preflight 9339bff/Exact release Worker smoke/host-smoke.log>) · [Log guest](<D:/ai_located/UsbGuard PR11 Final Preflight 9339bff/Exact release Worker smoke/guest-smoke.log>)
 
 ## Kiểm lại Portable Preflight từ bản phát hành
 

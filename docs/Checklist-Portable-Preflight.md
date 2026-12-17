@@ -29,6 +29,8 @@ Triển khai trên `integration/usb-safe-import-demo` trong worktree `C:/Users/z
 
 4. **D · Worker AppContainer.** Chạy smoke từ checkout cùng SHA theo hướng dẫn lab, dưới tài khoản thường. Hai lượt đối chứng phải đọc được sentinel và kết nối được. Worker cô lập phải báo `File=DENIED` và listener không nhận kết nối trong cửa sổ quan sát. Smoke phải kiểm cả hai PNG, PDF, DOCX, XLSX và PPTX hợp lệ cùng các mẫu bị từ chối. Qua UI, thử thêm PDF hai trang và DOCX. Dùng smoke và các test tái tạo để xác nhận XLSX/PPTX vì UI hiện chưa cho chọn hai mẫu này. Ghi đường kiểm của từng định dạng. [Hướng dẫn lab Worker](Worker-AppContainer-Lab.md)
 
+   - Smoke AppContainer đã đạt trên host và Windows Sandbox bằng Worker từ đúng ZIP phát hành. Hai lượt mở PDF và DOCX qua giao diện của đúng ZIP còn chờ lab. [Bằng chứng mục D](handoffs/post-demo.md#worker-của-zip-phát-hành-9339bff)
+
 5. **E · Máy thiếu điều kiện.** Chạy ba ca bắt buộc trên môi trường thử riêng.
 
    - **Pro tắt Sandbox sau khi khởi động lại.** App hiện banner, nút mở bị khóa và hướng dẫn bật trong Windows Features. Kiểm tra tệp, lịch sử và xuất PDF vẫn hoạt động. Nếu app báo sẵn sàng dù trạng thái tính năng đã xác nhận là `Disabled`, sửa probe để kiểm trạng thái tính năng thay cho việc suy ra từ tên executable. Sau thay đổi, tạo SHA và ZIP mới rồi chạy lại B–E. Ghi riêng ca Home nếu có máy.
