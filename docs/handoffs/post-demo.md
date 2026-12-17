@@ -1,4 +1,12 @@
-# Bàn giao nhánh hậu demo · 16/12/2026
+# Bàn giao nhánh hậu demo · 17/12/2026
+
+Nhánh [integration/usb-safe-import-post-demo](https://github.com/tuandatng3838-debug/usb-safe-import/tree/integration/usb-safe-import-post-demo) đã được đẩy lên GitHub. Phạm vi demo đã có bản dựng, test và bằng chứng chạy thật. Nghiệm thu phát hành vẫn chờ hai ca Portable Preflight của PR #11 và các ca Windows lab bên dưới.
+
+## Luồng nhập và mở PNG từ gói CI
+
+- Ngày 17/12, trên Windows 11 Enterprise build 26100, bộ kiểm tra gọi luồng nhập USB mô phỏng của chính App và Worker trích từ ZIP CI có SHA-256 bên dưới. SQLite và thư mục đầu ra được tạo riêng. Phiên **4d79b7dcf4894db48ec0b87c30ec2ddf** ghi nhận Defender thật trả `NoDetection` cho `gold-circle.png`. Worker dựng lại ảnh với SHA-256 `736675F5F17D0D072E2CE86B704EB8A0ACDA1F87821119E22E6B4A7C15E134C1`. `text-fake.png` bị từ chối do sai chữ ký PNG và không có đầu ra. [Log kiểm tra](<D:/ai_located/UsbGuard CI 49851915879/Live intake verification/Evidence/live-intake.log>)
+- Khởi chạy Windows Sandbox bằng profile do ứng dụng sinh ra. Phép kiểm trong guest tìm thấy cửa sổ trình xem và tab `gold-circle.png`, xác nhận thư mục chia sẻ chỉ có một ảnh đúng SHA-256 và từ chối thao tác ghi. Đây là phép thử trực tiếp profile qua Windows Sandbox CLI. [Log guest](<D:/ai_located/UsbGuard CI 49851915879/Live intake verification/Evidence/sandbox-viewer.log>)
+- Báo cáo PDF một trang khớp SQLite và nhật ký về mã phiên, quyết định, lý do, SHA-256 và năm sự kiện audit. Đã kiểm tra bố cục trang bằng ảnh render. Tại thời điểm xuất PDF, hồ sơ mở ảnh đã được chuẩn bị và đang chờ xác nhận. Phép thử guest qua CLI diễn ra sau đó. [PDF nghiệm thu](<D:/ai_located/UsbGuard CI 49851915879/Live intake verification/Evidence/USB-Safe-Import-4d79b7dcf4894db48ec0b87c30ec2ddf.pdf>) · [Log đối chiếu](<D:/ai_located/UsbGuard CI 49851915879/Live intake verification/Evidence/report-comparison.log>)
 
 ## Gói từ GitHub Actions
 
@@ -30,9 +38,9 @@ Mã ứng viên `5c1367ac68549204461397de113569d35a935066`. Nhánh `integration/
 - `9977c50` kiểm SID của client thật trên Windows sau khi đọc pipe, xác nhận đã kết thúc impersonation trước khi hỏi consent giả. SID không khớp và client ẩn danh đều thực hiện 0 lần xác nhận và 0 lần ghi giả. Test dùng một tài khoản Windows ở hai đầu. UAC, Hello và hai tài khoản riêng vẫn chờ lab.
 - `5c1367a` bổ sung preview đọc riêng A1:B2 trong XLSX mẫu và hai hộp văn bản trong PPTX mẫu. PowerShell 5.1 đã chạy phần đọc từ lệnh Sandbox tạo ra và xác nhận từ chối nội dung sửa. Phiên guest thử chưa cho tín hiệu xác nhận nội dung và công cụ điều khiển cửa sổ báo thiếu native pipe. Ở commit này, hai định dạng còn chờ nghiệm thu guest trước khi đưa vào màn hình chọn tệp. [Profile QA chỉ đọc](<D:/ai_located/UsbGuard Post Demo 5c1367a/Office Sandbox QA/view.wsb>)
 
-## Snapshot và kiểm tra
+## Snapshot tích hợp đầu tiên
 
-Nhánh `integration/usb-safe-import-post-demo` bắt đầu từ bản công bố `9339bff`. Snapshot mã đã kiểm tra là `ffb358d`. Bản demo và [PR #11](https://github.com/tuandatng3838-debug/usb-safe-import/pull/11) vẫn ở `9339bff`. Các commit của nhánh hậu demo đang ở máy phát triển.
+Nhánh `integration/usb-safe-import-post-demo` bắt đầu từ bản công bố `9339bff`. Snapshot ở giai đoạn này là `ffb358d`. Bản demo và [PR #11](https://github.com/tuandatng3838-debug/usb-safe-import/pull/11) vẫn ở `9339bff`. Snapshot và kết quả hiện tại nằm ở đầu tài liệu.
 
 | Hạng mục | Commit trên nhánh này | Bằng chứng |
 | --- | --- | --- |
@@ -78,9 +86,10 @@ Ngày 16/12/2026, PP-E3 đạt trên Windows 11 Enterprise build 26100. SHA-256 
 - [Báo cáo PDF mẫu](<D:/ai_located/UsbGuard Portable Preflight 762bc19/USB-Safe-Import-01abff91ada742fbaae85976ca90783b.pdf>) thuộc lượt USB mô phỏng trên bản `762bc19`. Kết quả PNG hợp lệ và tệp giả đã được đối chiếu với SQLite. [Log đối chiếu](<D:/ai_located/UsbGuard Portable Preflight 762bc19/report-comparison.log>)
 - Chủ dự án sẽ tự làm slide và thuyết trình sau.
 
-## Phần còn chờ
+## Việc cần hoàn tất tại lab
 
-- **PR #11** cần PP-E1 trên Pro x64 đã tắt Sandbox rồi reboot, PP-E2 trên máy thiếu executable Defender ở cả hai vị trí app dò, cùng đối chiếu checklist trên đúng bản phát hành.
+- **PR #11** cần chạy PP-E1 trên Windows Pro x64 đã tắt Sandbox rồi reboot và PP-E2 trên một máy thiếu executable Defender ở cả hai vị trí app dò. Dùng đúng ZIP phát hành và lưu log theo [checklist](../Checklist-Portable-Preflight.md). PP-E3 đã đạt. Giữ PR mở đến khi đủ hai kết quả.
+- **USB Windows** cần guest Windows 11 boot được trong QEMU để kiểm tra gắn/rút qua QMP, PnP, ký tự ổ và ứng dụng nhận đúng phiên. Dùng hai USB vật lý trên máy lab cho các ca policy. QEMU đã đủ cho ảnh USB ảo. VirtualBox là một lựa chọn khi cần đưa USB vật lý của host vào guest. Windows Sandbox dùng để kiểm trình xem và thư mục chia sẻ.
 - **Windows policy và Helper** cần lab độc lập với chủ sở hữu policy, hai USB vật lý và khôi phục đã diễn tập. Thử lúc app đóng, sau refresh, cắm lại, reboot và rollback. Chỉ bật ghi khi backend chứng minh được quyền sở hữu giao dịch và phát hiện thay đổi bên ngoài. API ghi Registry không cung cấp phép so sánh nguyên tử theo revision và receipt mà mô hình Helper yêu cầu. [RegSetValueExW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regsetvalueexw) · [RegQueryInfoKeyW](https://learn.microsoft.com/en-us/windows/win32/api/winreg/nf-winreg-regqueryinfokeyw)
 - **Xác thực UAC** cần chứng minh SID từ kết nối Windows đã xác thực, token nâng quyền và hai yếu tố trong đúng ngữ cảnh Helper. API Windows Hello desktop trả trạng thái xác nhận, chưa có bằng chứng SID cho nhánh UAC khác tài khoản. [Windows Hello desktop](https://learn.microsoft.com/en-us/windows/win32/api/userconsentverifierinterop/nf-userconsentverifierinterop-iuserconsentverifierinterop-requestverificationforwindowasync)
 - **Explorer** cần thử đúng cùng USB, phiên, tệp và chính sách cho tài khoản thường và danh tính dịch vụ trong cấu hình Device Control có giấy phép, trước khi triển khai dịch vụ Windows. [Defender Device Control](https://learn.microsoft.com/en-us/defender-endpoint/device-control-overview)
