@@ -25,6 +25,8 @@ Triển khai trên `integration/usb-safe-import-demo` trong worktree `C:/Users/z
    - Trong USB mô phỏng, chọn `gold-circle.png` và `text-fake.png`. Mong đợi PNG chuẩn **Có thể mở**, PNG giả **Không thể mở** vì sai chữ ký. Mở một tệp và kiểm Sandbox hiển thị ảnh, `Clean` chỉ có PNG dựng lại và thao tác ghi bị từ chối. Đóng Sandbox rồi xác nhận trong app. Nếu thao tác quá sớm, chờ đủ 30 giây và thử lại. Nút mở phải hoạt động lại.
    - Vào **Lịch sử demo**, kiểm tính hợp lệ của chuỗi audit rồi xuất PDF cho phiên vừa chạy. Đối chiếu mã phiên, nguồn, quyết định, tên tệp, kết quả engine và hash với lịch sử.
 
+   - Bằng chứng bổ sung trên ZIP phát hành `9339bff` đã xác minh nhập, xem, đóng phiên, audit và PDF bằng bộ kiểm tra gọi mã bản phát hành. Ca giao diện liền mạch vẫn cần tài khoản lab sạch. [Chi tiết mục C](handoffs/post-demo.md#kiểm-tra-mục-c-trên-zip-phát-hành-9339bff)
+
 4. **D · Worker AppContainer.** Chạy smoke từ checkout cùng SHA theo hướng dẫn lab, dưới tài khoản thường. Hai lượt đối chứng phải đọc được sentinel và kết nối được. Worker cô lập phải báo `File=DENIED` và listener không nhận kết nối trong cửa sổ quan sát. Smoke phải kiểm cả hai PNG, PDF, DOCX, XLSX và PPTX hợp lệ cùng các mẫu bị từ chối. Qua UI, thử thêm PDF hai trang và DOCX. Dùng smoke và các test tái tạo để xác nhận XLSX/PPTX vì UI hiện chưa cho chọn hai mẫu này. Ghi đường kiểm của từng định dạng. [Hướng dẫn lab Worker](Worker-AppContainer-Lab.md)
 
 5. **E · Máy thiếu điều kiện.** Chạy ba ca bắt buộc trên môi trường thử riêng.
