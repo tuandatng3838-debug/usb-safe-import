@@ -8,7 +8,27 @@
 
 **Giao diện đã duyệt** — [Mockup dành cho người không chuyên CNTT](USB_Safe_Import_UI_Da_Duyet.png).
 
-**Môi trường** — Windows 11 Enterprise, SDK .NET 8.0.428, target `net8.0-windows10.0.19041.0`, WinForms, SQLite và xUnit. Nguồn gốc là `UsbGuard.zip`. Tiến độ tính theo mốc nghiệm thu.
+**Môi trường** — Baseline demo dùng Windows 11 Enterprise, SDK .NET 8.0.428, target `net8.0-windows10.0.19041.0`, WinForms, SQLite và xUnit. `global.json` trong Git ghim SDK 8.0.428. Ghi SDK thực tế, target và SHA khi đối chiếu kết quả build. Nguồn gốc là `UsbGuard.zip`. [Trạng thái dự án](STATUS.md)
+
+## Tiến độ và phạm vi bằng chứng
+
+| Hạng mục | Kết quả đã ghi và việc còn chờ |
+|---|---|
+| Build và demo | Dùng bản công bố `demo-2026-12-15` khi trình diễn. Handoff hậu demo `ffc493b` ghi nhận Windows CI build Release và 256/256 test ở `0d1f47e`. Các ca nhập, Worker và Sandbox áp dụng cho đúng gói và môi trường đã thử. [Bản demo](https://github.com/tuandatng3838-debug/usb-safe-import/releases/tag/demo-2026-12-15) · [Handoff hậu demo](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/docs/handoffs/post-demo.md) |
+| Sandbox và portable preflight | Clipboard hai chiều đã qua với profile độc lập từ `e9aee13`. Profile ứng dụng có bằng chứng kiểm tra chiều host → guest ở mức hiện diện định dạng. Ca clipboard hai chiều trên profile ứng dụng, ca UI trên tài khoản lab sạch và PP-E1/PP-E2 còn chờ. PP-E3 đã đạt theo handoff. [Endpoint Lab](Endpoint-Lab.md) · [Checklist Portable Preflight](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/docs/Checklist-Portable-Preflight.md) |
+| USB và Windows policy | Lexar và PNY đã qua ca vòng đời USB trên laptop Windows 11 Enterprise với bản sửa `5143d22`. Còn nghiệm thu Windows policy, hoàn tác và Helper/Explorer trên cấu hình tương ứng. [Bàn giao A/B](handoffs/usb-ab-lifecycle.md) · [Endpoint Lab](Endpoint-Lab.md) · [Helper/Explorer Lab](Helper-Explorer-Lab.md) |
+
+## Bàn giao agent · Năm ưu tiên phát triển
+
+**Phạm vi bàn giao** là hoàn thiện demo USB Safe Import và khắc phục lỗi phát hiện được qua các ca dưới đây. Đã có **hai USB vật lý A/B**. Agent bắt đầu từ ưu tiên 1, ghi SHA, phiên bản gói và môi trường, rồi dùng bản demo hiện có để tái hiện trước khi sửa. Ca thiếu môi trường hoặc mẫu phù hợp được ghi là chờ cùng điều kiện cần để chạy tiếp. [Handoff hậu demo](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/docs/handoffs/post-demo.md) · [Quy trình bàn giao](../WORKFLOW.md#handoff-format)
+
+| Thứ tự | Việc agent cần làm | Điều kiện hoàn thành |
+|---|---|---|
+| **1. Xác nhận vòng đời USB với A/B** | Đã kiểm kê và thử gắn đồng thời, rút A khi B vẫn gắn, cắm lại, đổi cổng và rút trong lúc nhập fixture trên `5143d22`. [Task 3](#task-3--nhận-diện-và-chính-sách-trong-app) · [Bằng chứng A/B](handoffs/usb-ab-lifecycle.md) | App nhận đúng ổ và phiên. Rút A thu hồi phiên A, B vẫn dùng được. Phiên đã mất hiệu lực dừng thao tác đọc và không công bố đầu ra dở. |
+| **2. Hoàn thiện luồng demo trên tài khoản lab sạch** | Chạy đúng ZIP `demo-2026-12-15` qua giao diện ba bước. Dùng PNG ghim hợp lệ và fixture giả PNG, mở kết quả trong WSB rồi kiểm lịch sử, xác nhận đóng và lưu PDF. Sửa lỗi cản luồng chính theo ca đã tái hiện. [Task 4](#task-4--luồng-png-và-windows-sandbox) | Chỉ PNG hợp lệ được mở. Lịch sử và PDF khớp mã phiên, quyết định và kết quả quan sát trong WSB. |
+| **3. Hoàn tất Portable Preflight** | Chạy PP-E1 trên Windows Pro đã tắt Sandbox rồi reboot và PP-E2 trên máy thiếu `MpCmdRun.exe` ở các vị trí app kiểm tra. Ghi SHA gói, cấu hình máy và kết quả từng ca. Sửa hướng dẫn hoặc trạng thái lỗi nếu lệch tiêu chí. [Checklist Portable Preflight](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/docs/Checklist-Portable-Preflight.md) | Cả hai ca đạt checklist và có log/ảnh bằng chứng gắn với đúng gói để QA đối chiếu. |
+| **4. Nghiệm thu Group Policy và hoàn tác** | Phối hợp với quản trị viên lab áp policy thủ công sau khi đã ghi baseline và thử đường phục hồi. Dùng A đối chứng và B thử hạn chế nếu đủ điều kiện storage. Đối chiếu thiết bị mới, từng cài và đang gắn khi app đóng. [Task 2](#task-2--xác-minh-chính-sách-windows-trên-máy-thử) · [Endpoint Lab](Endpoint-Lab.md) | Biên bản ghi riêng kết quả cài đặt, trạng thái PnP, volume và phép đọc fixture. Hoàn tác đưa hai thiết bị và thiết bị nhập liệu thiết yếu trở về baseline. |
+| **5. Xác nhận ranh giới cô lập của gói demo** | Chạy ca clipboard hai chiều trên profile WSB do app tạo, kiểm share chỉ đọc và đúng đầu ra, rồi đối chiếu smoke Worker với gói đang nghiệm thu. Sửa sai lệch nếu tái hiện được và chạy lại ca liên quan. [Task 4](#task-4--luồng-png-và-windows-sandbox) · [Task 7](#task-7--worker-và-các-engine-kiểm-tra) | Có bằng chứng cho đúng profile và gói. Worker chỉ truy cập vùng được cấp, share chỉ chứa đầu ra được duyệt, clipboard bị cô lập theo cấu hình đã thử. |
 
 ## Phạm vi sản phẩm và quyết định của Astra
 
@@ -71,6 +91,7 @@ Trường hợp danh sách trống, dùng **Chưa thấy ổ USB có thể chọ
 ## Task 2 — Xác minh chính sách Windows trên máy thử
 
 - [ ] Ghi cấu hình ban đầu, thiết bị thiết yếu và phương án nhập liệu dự phòng. Sao lưu chính sách và diễn tập hoàn tác trước khi thử mặc định từ chối cho nhóm USB lưu trữ mục tiêu.
+- [ ] Kiểm kê hai USB A/B đã có và ghi model, nhóm thiết bị, instance ID. Khi cả hai phù hợp ca storage, dùng A làm đối chứng được duyệt và B làm mẫu hạn chế. Nếu mẫu nào chưa phù hợp, ghi rõ ca còn thiếu trong biên bản lab. [Endpoint Lab](Endpoint-Lab.md)
 - [ ] Kiểm thử thủ công hai USB thông thường. Khi app đóng, USB được duyệt sử dụng được và USB chưa duyệt bị Windows chặn theo chính sách thử. Lập ma trận cho thiết bị mới, từng cài và đang gắn, rồi thử lại sau rút/cắm và khởi động lại. Tài khoản thường thử mở và đọc tệp mẫu để phân biệt chặn cài đặt, vô hiệu hóa thiết bị và từ chối truy cập tệp.
 - [ ] Giữ ảnh hoặc log trạng thái Windows của từng ca, xác nhận bàn phím và chuột thiết yếu vẫn dùng được, rồi hoàn tác và thử lại. Đóng băng cấu hình đã chứng minh thành baseline của Task 5.
 - [ ] Dùng một mã lần chạy cho trước và sau refresh, reboot và rollback. Lưu cấu hình và chủ sở hữu chính sách, kết quả chính sách hiệu lực, PnP/cha-con và quan hệ giữa volume với thiết bị, danh tính tài khoản và kết quả thử đọc. Nếu Windows chưa cấp volume, ghi **chưa thể thử đọc**, không ghi kết quả từ chối quyền đọc. Cấu hình domain/MDM cần một người chịu trách nhiệm và đường khôi phục không phụ thuộc nhóm USB đang thử.
@@ -132,10 +153,10 @@ Trường hợp danh sách trống, dùng **Chưa thấy ổ USB có thể chọ
 - [ ] Ghi phiên bản Windows, SDK, build, chính sách, phần cứng và tài khoản sử dụng. Bàn giao mã, hướng dẫn chạy/hoàn tác, bộ mẫu, báo cáo, slide và video demo. Phân biệt những tính năng đã qua ca thực tế với những mục còn phụ thuộc môi trường.
 - [ ] **Tính năng tùy chọn sau nghiệm thu:** chứng chỉ hoặc khóa phần cứng có thử thách ký, tray icon, OCR, WinBio/FIDO2 và quản lý tập trung. Chứng chỉ chỉ được tính là xác thực thiết bị khi có thử chứng minh sở hữu khóa riêng của phần cứng. [NIST về xác thực bằng khóa mật mã](https://pages.nist.gov/800-63-4/sp800-63b.html)
 
-**Thứ tự bàn giao** — Task 1–4 tạo demo tối thiểu với Group Policy được áp dụng thủ công, bộ kiểm tra quy tắc cục bộ và luồng PNG. Task 5–8 nghiệm thu riêng Helper, xác thực hai bước, Defender và các tính năng mở rộng trong v3. Task 9 xác nhận toàn bộ bản nộp. Build Release bản sao đã được kiểm tra. WSB, trình xem theo định dạng và chính sách Windows vẫn cần kết quả thử thực tế.
+**Thứ tự bàn giao** — Task 1–4 xác định các ca demo tối thiểu gồm luồng PNG và Group Policy thủ công. Task 5–8 nghiệm thu riêng Helper, xác thực hai bước, Defender và các định dạng mở rộng. Task 9 tổng hợp bằng chứng cho bản nộp. Khi bàn giao sang QA, ghi tiêu chí đạt/chờ, checkout, SHA, tệp chỉnh sửa, lệnh và kết quả kiểm tra, ca Windows lab còn chờ và bước tiếp theo. QA đối chiếu đúng snapshot và gói được giao. [Quy trình bàn giao](../WORKFLOW.md#handoff-format)
 
 ## Tóm tắt để tiếp tục sau khi thu gọn chat
 
 - Dùng tài liệu này làm nguồn triển khai và ảnh mockup đính kèm làm nguồn UI. Giao diện ba bước đã được duyệt; demo dùng PNG mẫu vô hại, Windows 11 Enterprise, SDK 8.0.428, WSB và GPO thủ công.
-- Bằng chứng hiện có chỉ là build Release trên bản sao ZIP đã vá `System.IO.FileAttributes.Normal`, với workaround workload riêng cho lần kiểm tra. Build từ checkout sạch, Group Policy, rollback và WSB trên máy demo vẫn chờ chạy.
-- Việc tiếp theo là Task 1 rồi Task 2. Demo Task 1–4 và pilot tệp thật có tiêu chí riêng. Giữ tính năng nâng cao theo các cổng nghiệm thu và đừng tự đổi SDK đồ án.
+- Dùng bảng **Tiến độ và phạm vi bằng chứng** cùng handoff hậu demo để xác định ca đã chạy và đúng snapshot. Bản build từ ZIP đã vá `System.IO.FileAttributes.Normal` là bằng chứng chẩn đoán ban đầu.
+- Chuẩn bị tài khoản lab sạch cho ca UI, môi trường PP-E1/PP-E2 và máy thử chính sách riêng cho Task 2. Dùng kết quả kiểm kê trong bàn giao A/B. Demo Task 1–4 và pilot tệp thật có tiêu chí nghiệm thu riêng.

@@ -19,3 +19,14 @@ Hạ tầng chuẩn bị hai USB lưu trữ thông thường có thể phân bi�
 | RunId | Máy/build/tài khoản | Ca và thiết bị | Kỳ vọng | Quan sát/bằng chứng | Đạt/chờ/lỗi | Người xác nhận |
 |---|---|---|---|---|---|---|
 | | | | | | | |
+
+### Kiểm tra clipboard độc lập ngày 09/12/2026
+
+RunId `ca8864d841b544e4a8cf10800813b1bc`, Windows 11 Enterprise build 26100, Windows Sandbox 0.8.114.0, tài khoản thường. Hồ sơ `Smoke.wsb` do `tools/New-SandboxSmoke.ps1` tạo từ `e9aee13` giữ `ClipboardRedirection=Disable`. Phiên thử thêm `LogonCommand` để guest đặt và đọc chuỗi đánh dấu trong clipboard của chính nó.
+
+| Chiều | Đối chứng | Quan sát |
+|---|---|---|
+| Host → guest | Host đặt và đọc lại chuỗi của phiên thử | Guest không đọc được chuỗi của host trong 10 giây kiểm tra |
+| Guest → host | Guest đặt và đọc lại chuỗi của phiên thử, xác nhận trên hộp thoại | Host không đọc được chuỗi của guest trong 90 giây kiểm tra và đã khôi phục clipboard ban đầu |
+
+SHA-256 của `sample.png` trên host giữ nguyên sau ca thử. Kết quả clipboard áp dụng cho hồ sơ lab độc lập. Ca clipboard trên hồ sơ do ứng dụng tạo vẫn chờ kiểm tra trực tiếp.
