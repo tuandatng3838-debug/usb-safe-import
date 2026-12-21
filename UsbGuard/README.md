@@ -7,10 +7,20 @@ Demo WinForms dùng SDK .NET 8.0.428. Có thể chạy luồng PNG ba bước v�
 Chạy từ thư mục gốc của mã nguồn trên Windows.
 
 ```powershell
-dotnet build UsbGuard/UsbGuard.csproj -c Release
-dotnet test UsbGuard.Tests/UsbGuard.Tests.csproj -c Release
+pwsh -NoProfile -File tools/Run.ps1 verify
 dotnet run --project UsbGuard/UsbGuard.csproj -c Release --no-build
 ```
+
+Trình chạy test cục bộ cần PowerShell 7.3 trở lên. Lần đầu chạy toàn bộ suite và lưu các lớp test PASS vào `TestResults/affected-tests/pass-cache.json`. Các lần sau đối chiếu SHA-256 của mã nguồn, phụ thuộc bắc cầu, cấu hình và dependency đã restore, rồi chỉ chạy những lớp test chưa có PASS hợp lệ. Thư mục cache và artifacts được Git bỏ qua.
+
+```powershell
+pwsh -NoProfile -File tools/Run.ps1 build
+pwsh -NoProfile -File tools/Run.ps1 test
+pwsh -NoProfile -File tools/Run.ps1 plan
+pwsh -NoProfile -File tools/Run.ps1 full
+```
+
+`verify` build Release rồi chạy test bị ảnh hưởng; `build` chỉ build app; `test` chỉ chạy test bị ảnh hưởng; `plan` xem lựa chọn mà không chạy test; `full` build Release và chạy lại toàn suite khi chuẩn bị merge trên GitHub. Trong quá trình phát triển, dùng `test` hoặc `verify`; nếu mọi kết quả PASS mất hiệu lực, phạm vi test bị ảnh hưởng có thể bao gồm toàn suite. CI vẫn chạy toàn suite.
 
 Giữ nguyên thư mục `Worker` nằm cạnh chương trình khi sao chép hoặc phát hành bản build. Windows Sandbox cần khả dụng trên máy demo để dùng nút mở.
 

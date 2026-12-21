@@ -8,7 +8,7 @@
 
 ## Tra theo loại task
 
-| Việc cần tra | Đầu mối trong checkout `main` | Kiểm tra hoặc bằng chứng |
+| Việc cần tra | Đầu mối trong checkout | Kiểm tra hoặc bằng chứng |
 | --- | --- | --- |
 | Quy trình, thứ tự task, bàn giao | [Checklist hoàn tất task](../WORKFLOW.md#task-completion), [Năm ưu tiên phát triển](USB_Safe_Import_Ke_Hoach_Cuoi.md#bàn-giao-agent--năm-ưu-tiên-phát-triển) | [Trạng thái dự án](STATUS.md), [kế hoạch theo task](superpowers/plans/) |
 | Chuẩn bị Windows lab, chạy kiểm thử từ CLI, thu bằng chứng | [Quy trình Windows lab](WINDOWS-LAB-WORKFLOW.md) | [Ví dụ cầu nối và lượt Guest1](handoffs/demo-clean-account.md#cầu-nối-dòng-lệnh) |
@@ -18,7 +18,7 @@
 | Windows Sandbox, share, clipboard và đóng phiên | [SandboxLauncher.cs](../UsbGuard/Core/SandboxLauncher.cs), [SandboxSessionProbe.cs](../UsbGuard/Core/SandboxSessionProbe.cs) | [SandboxSessionProbeTests.cs](../UsbGuard.Tests/SandboxSessionProbeTests.cs), [Endpoint Lab](Endpoint-Lab.md), [script smoke](../tools/New-SandboxSmoke.ps1) |
 | Lịch sử, SQLite, audit và PDF | [DemoRepository.cs](../UsbGuard/Core/DemoRepository.cs), [DemoAudit.cs](../UsbGuard/Core/DemoAudit.cs), [UI demo](../UsbGuard/UI/MainForm.Demo.cs) | [DemoRepositoryTests.cs](../UsbGuard.Tests/DemoRepositoryTests.cs), [DemoAuditTests.cs](../UsbGuard.Tests/DemoAuditTests.cs), [DemoReportPdf.cs tại `ffc493b`](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/UsbGuard/Core/DemoReportPdf.cs) |
 | Group Policy, rollback, Helper và Explorer | [DevicePolicy.cs](../UsbGuard/Core/DevicePolicy.cs), [Core/Helper/](../UsbGuard/Core/Helper/) | [Helper/Explorer Lab](Helper-Explorer-Lab.md), [Endpoint Lab](Endpoint-Lab.md), [HelperTransactionTests.cs](../UsbGuard.Tests/HelperTransactionTests.cs) |
-| Build, CI, ZIP và Portable Preflight | [README USB Guard](../UsbGuard/README.md), [global.json](../global.json), [Windows workflow](../.github/workflows/windows.yml) | [Checklist tại `ffc493b`](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/docs/Checklist-Portable-Preflight.md), [bàn giao hậu demo](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/docs/handoffs/post-demo.md) |
+| Build, CI, ZIP và Portable Preflight | [README USB Guard](../UsbGuard/README.md), [Run.ps1](../tools/Run.ps1), [test tăng dần](../tools/Test-Affected.ps1), [global.json](../global.json), [Windows workflow](../.github/workflows/windows.yml) | [Checklist tại `ffc493b`](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/docs/Checklist-Portable-Preflight.md), [bàn giao hậu demo](https://github.com/tuandatng3838-debug/usb-safe-import/blob/ffc493b/docs/handoffs/post-demo.md) |
 
 ## Khi tài liệu hoặc mã nằm ở commit khác
 
