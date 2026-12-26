@@ -31,6 +31,9 @@
     <Compile Include="../UsbGuard/Core/SandboxLauncher.cs" Link="Core/SandboxLauncher.cs" />
     <Compile Include="../UsbGuard/Core/SandboxSessionProbe.cs" Link="Core/SandboxSessionProbe.cs" />
     <Compile Include="../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
+    <Compile Include="../UsbGuard/Core/ImportServiceSession.cs" Link="Core/ImportServiceSession.cs" />
+    <Compile Include="../UsbGuard/Core/ImportServiceProtocol.cs" Link="Core/ImportServiceProtocol.cs" />
+    <Compile Include="../UsbGuard/Core/WindowsImportSessionStorage.cs" Link="Core/WindowsImportSessionStorage.cs" />
     <Compile Include="../UsbGuard/Core/LabWorkerOutput.cs" Link="Core/LabWorkerOutput.cs" />
     <Compile Include="../UsbGuard/Core/UsbRootFiles.cs" Link="Core/UsbRootFiles.cs" />
     <Compile Include="../UsbGuard/Core/DemoOfficePackage.cs" Link="Core/DemoOfficePackage.cs" />

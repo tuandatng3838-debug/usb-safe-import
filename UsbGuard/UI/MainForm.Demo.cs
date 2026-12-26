@@ -140,6 +140,7 @@ public partial class MainForm
         if (_demoWindowsAttachment is { } windows) _sessions.ConsumeAllowance(windows.SessionId);
         _demoWindowsAttachment = null;
         _demoWindowsName = null;
+        CloseServiceSelection();
         ShowDemoStep(DemoStep.Device);
     }
 
@@ -219,26 +220,27 @@ public partial class MainForm
         int count = _demoRun?.Results.Count(item => item.CanOpen) ?? 0;
         bool ready = _demoStore is not null && _demoOperation is null && _demoSandboxCheck is null;
         var windows = SelectedWindowsDemoDevice;
-        bool simulation = windows is null;
+        bool service = ServiceDeviceSelected;
+        bool simulation = windows is null && !service;
         bool readable = windows is not null && _deviceSource.CanObserveVolumeChanges && _sessions.IsReadable(windows.Device.SessionId);
         var decision = windows is null ? null : GetDeviceDecision(windows.Device);
         if (_demoStep == DemoStep.Device)
-            _demoSource.Text = simulation ? "USB mô phỏng" : "USB Windows";
-        _simulationDevice.Text = simulation
+            _demoSource.Text = service ? "USB qua dịch vụ" : simulation ? "USB mô phỏng" : "USB Windows";
+        _simulationDevice.Text = service ? "Dịch vụ kiểm tra và chỉ trả đầu ra đã được duyệt." : simulation
             ? _simulationAttachment is null ? "USB mô phỏng đã rút. Cắm lại để bắt đầu phiên mới."
                 : "Bộ mẫu demo · USB lạ\nỨng dụng chưa cho nhập. Chọn Chỉ dùng lần này để tiếp tục."
             : !_deviceSource.CanObserveVolumeChanges
                 ? $"{WindowsStatusText(windows!)}\nKhông theo dõi được cắm/rút USB. Khởi động lại ứng dụng để thử lại."
                 : $"{WindowsStatusText(windows!)}\n{AppDecisionText(decision!)}";
         _demoDrives.Enabled = ready;
-        _demoUse.Text = decision?.Action == ImportAction.Allow ? "Chọn tệp" : "Chỉ dùng lần này";
+        _demoUse.Text = service || decision?.Action == ImportAction.Allow ? "Chọn tệp" : "Chỉ dùng lần này";
         _demoUse.Visible = !simulation || _simulationAttachment is not null;
-        _demoUse.Enabled = ready && (simulation ? _simulationAttachment is not null : readable);
+        _demoUse.Enabled = ready && (service ? ImportServiceClient.IsRunning : simulation ? _simulationAttachment is not null : readable);
         _demoAttach.Visible = simulation && _simulationAttachment is null;
         _demoAttach.Enabled = ready;
         _demoRemember.Visible = readable && windows?.Device.IdentityKey is not null && decision?.Reason != DecisionReason.Remembered;
         _demoRemember.Enabled = ready;
-        _demoDetach.Visible = _demoWindowsAttachment is null;
+        _demoDetach.Visible = _demoWindowsAttachment is null && _demoService is null;
         _demoResume.Enabled = ready && _demoRun is not null;
         _demoFiles.Enabled = ready;
         _demoCheck.Enabled = ready && _demoFiles.CheckedIndices.Count > 0;
@@ -266,7 +268,16 @@ public partial class MainForm
             var import = new DemoImport(_demoStore, LabPngWorkerHost.RunAsync, VirusTotalLookup.FromSettings(vt.Mode, vt.ApiKey),
                 new FixtureScanEngine(), new DefenderScanEngine());
             DemoRun run;
-            if (windows is { VolumeRoot: string root, VolumeId: string volumeId })
+            if (_demoService is { } service)
+            {
+                var ids = _demoFiles.CheckedIndices.Cast<int>().Select(index => _demoServiceFiles[index].Id).ToArray();
+                stop.CancelAfter(TimeSpan.FromMinutes(2));
+                var response = await service.ImportAsync(ids, stop.Token);
+                await Task.Run(() => _demoStore.AcceptApprovedServiceRun(response, stop.Token));
+                run = response.Run;
+                CloseServiceSelection();
+            }
+            else if (windows is { VolumeRoot: string root, VolumeId: string volumeId })
             {
                 var revision = _sessions.VolumeRevision(root);
                 if (await RevalidateVolumeAsync(windows) is null ||
@@ -549,6 +560,7 @@ public partial class MainForm
             return false;
         }
         _demoStore?.Dispose();
+        CloseServiceSelection();
         return true;
     }
 

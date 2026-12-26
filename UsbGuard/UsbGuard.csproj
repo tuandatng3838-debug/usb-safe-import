@@ -10,6 +10,7 @@
     <RootNamespace>UsbGuard</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="UsbGuard.ImportService" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
     <PackageReference Include="PDFsharp-MigraDoc-GDI" Version="6.2.4" />
     <PackageReference Include="System.Management" Version="8.0.0" />

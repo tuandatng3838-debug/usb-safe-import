@@ -99,6 +99,41 @@ public sealed class DemoRepository : IDisposable
 
     internal void DiscardStaging(Guid id) => DeleteDirectory(DirectoryFor(staging, id));
 
+    internal ServiceImportResult ExportApprovedServiceRun(DemoRun run)
+    {
+        var stored = Reload(run.Id);
+        var outputs = stored.Results.Where(result => result.CanOpen).ToDictionary(result => result.FixtureId,
+            result => ReadVerified(Path.Combine(DirectoryFor(published, stored.Id), DemoFixtures.Get(result.FixtureId).Name),
+                result.FixtureId, result.OutputHash!));
+        return new(stored, outputs);
+    }
+
+    internal void AcceptApprovedServiceRun(ServiceImportResult response, CancellationToken cancel)
+    {
+        DemoRun run = response.Run;
+        if (run.Id == Guid.Empty || run.Origin is not { Simulated: false, AttachmentId: Guid attachment } || attachment == Guid.Empty)
+            throw new InvalidDataException("Invalid service import origin.");
+        var approved = run.Results.Where(result => result.CanOpen).ToArray();
+        if (approved.Length != response.Outputs.Count || approved.Select(item => item.FixtureId).Distinct().Count() != approved.Length)
+            throw new InvalidDataException("Service output list does not match the approved results.");
+        string stagingPath = CreateStaging(run.Id);
+        try
+        {
+            foreach (var item in approved)
+            {
+                cancel.ThrowIfCancellationRequested();
+                var fixture = DemoFixtures.Get(item.FixtureId);
+                if (item.InputHash != fixture.InputHash || !response.Outputs.TryGetValue(item.FixtureId, out var bytes))
+                    throw new InvalidDataException("Unexpected service output.");
+                string path = Path.Combine(stagingPath, fixture.Name);
+                File.WriteAllBytes(path, bytes);
+                ReadVerified(path, item.FixtureId, item.OutputHash!);
+            }
+            Commit(run, cancel.ThrowIfCancellationRequested);
+        }
+        finally { DiscardStaging(run.Id); }
+    }
+
     internal byte[] ReadVerified(string path, DemoFixtureId fixtureId, string expectedHash)
     {
         var fixture = DemoFixtures.Get(fixtureId);

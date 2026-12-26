@@ -5,6 +5,7 @@ namespace UsbGuard.UI;
 public partial class MainForm
 {
     const string SimulatedDeviceOption = "USB mô phỏng · Bộ mẫu demo";
+    const string ServiceDeviceOption = "USB qua dịch vụ nhập được quản trị viên duyệt";
     readonly ComboBox _demoDrives = new()
     {
         Dock = DockStyle.Top, DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Nguồn USB"
@@ -14,8 +15,11 @@ public partial class MainForm
     string? _demoWindowsName;
     string[] _demoFileNames = [];
     bool _refreshingDemoDevices;
+    ImportServiceClient? _demoService;
+    ImportFile[] _demoServiceFiles = [];
 
     DeviceRow? SelectedWindowsDemoDevice => _demoDrives.SelectedItem as DeviceRow;
+    bool ServiceDeviceSelected => Equals(_demoDrives.SelectedItem, ServiceDeviceOption);
 
     void RefreshDemoDevices(IReadOnlyList<DeviceRow> rows)
     {
@@ -23,16 +27,19 @@ public partial class MainForm
             InvalidateDemoWindowsVolume(drive.VolumeRoot);
 
         var selected = SelectedWindowsDemoDevice;
+        bool selectedService = ServiceDeviceSelected;
         _refreshingDemoDevices = true;
         _demoDrives.BeginUpdate();
         try
         {
             _demoDrives.Items.Clear();
             _demoDrives.Items.Add(SimulatedDeviceOption);
+            if (ImportServiceClient.IsRunning) _demoDrives.Items.Add(ServiceDeviceOption);
             foreach (var row in rows) _demoDrives.Items.Add(row);
             var retained = selected is null ? null : rows.FirstOrDefault(row =>
                 row.Device.SessionId == selected.Device.SessionId && row.Device.PnpInstanceId == selected.Device.PnpInstanceId);
-            _demoDrives.SelectedIndex = retained is null ? 0 : _demoDrives.Items.IndexOf(retained);
+            _demoDrives.SelectedIndex = selectedService && _demoDrives.Items.Contains(ServiceDeviceOption)
+                ? _demoDrives.Items.IndexOf(ServiceDeviceOption) : retained is null ? 0 : _demoDrives.Items.IndexOf(retained);
         }
         finally
         {
@@ -65,7 +72,7 @@ public partial class MainForm
         foreach (var file in visible)
         {
             bool selected = simulated ? file.Name is "gold-circle.png" or "text-fake.png" : false;
-            _demoFiles.Items.Add($"{file.Name}   ({file.Size:N0} byte)", selected);
+            _demoFiles.Items.Add(file.Size < 0 ? file.Name : $"{file.Name}   ({file.Size:N0} byte)", selected);
         }
         ShowDemoStep(DemoStep.Files);
         if (visible.Length == 0) _demoStatus.Text = "Thư mục gốc của USB này chưa có tệp.";
@@ -74,6 +81,11 @@ public partial class MainForm
     async Task BeginDemoSelectionAsync(bool remember)
     {
         if (_demoOperation is not null || _demoSandboxCheck is not null) return;
+        if (ServiceDeviceSelected)
+        {
+            await BeginServiceSelectionAsync();
+            return;
+        }
         if (SelectedWindowsDemoDevice is not { } row)
         {
             if (_simulationAttachment is not { } example || !_simulationSessions.AllowOnce(example.SessionId)) return;
@@ -131,6 +143,41 @@ public partial class MainForm
                 if (_demoStep == DemoStep.Files) _demoFiles.Select();
             }
         }
+    }
+
+    async Task BeginServiceSelectionAsync()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        _demoOperation = stop;
+        _demoStatus.Text = "Đang kết nối dịch vụ nhập USB…";
+        UpdateDemoButtons();
+        try
+        {
+            CloseServiceSelection();
+            _demoService = new ImportServiceClient();
+            _demoServiceFiles = await _demoService.ListAsync(stop.Token);
+            _demoWindowsName = "USB qua dịch vụ";
+            ShowDemoFiles(_demoServiceFiles.Select(file => new UsbRootFile(file.Name, -1)), simulated: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            ReturnToDemoDevice();
+            _demoStatus.Text = "Không đọc được danh sách tệp qua dịch vụ nhập USB.";
+            Log("Dịch vụ nhập USB. " + ex.Message);
+        }
+        finally
+        {
+            _demoOperation = null;
+            if (_closingDemo) Close();
+            else UpdateDemoButtons();
+        }
+    }
+
+    void CloseServiceSelection()
+    {
+        _demoService?.Dispose();
+        _demoService = null;
+        _demoServiceFiles = [];
     }
 
     bool IsWindowsAttachmentCurrent(DeviceSnapshot device, (long Unknown, long Root) revision) =>

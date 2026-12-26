@@ -66,6 +66,46 @@ public class ImportServiceSessionTests
         await Assert.ThrowsAsync<PngInputLimitException>(() => session.ReadAsync(User, file.Id, CancellationToken.None));
     }
 
+    [Fact]
+    public async Task ServiceImportValidatesEveryFileIdBeforeReadingAndPublishesOnlyApprovedResults()
+    {
+        var fixture = DemoFixtures.Get(DemoFixtureId.GoldCircle);
+        var bytes = await DemoFixtures.ReadAsync(fixture, CancellationToken.None);
+        var storage = new VirtualStorage(() => new MemoryStream(bytes));
+        var session = Session(storage);
+        var file = Assert.Single(session.List(User));
+        string root = Path.Combine(Path.GetTempPath(), "UsbGuard-service-test-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var repository = new DemoRepository(root, Path.Combine(root, "test.db"));
+            var import = new DemoImport(repository, (_, _, _) => throw new InvalidOperationException("Unexpected worker call."),
+                new RejectingEngine());
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => session.ImportAsync(OtherUser, [file.Id], import, CancellationToken.None));
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => session.ImportAsync(User, [file.Id, Guid.NewGuid()], import, CancellationToken.None));
+            Assert.Empty(storage.ReadIdentities);
+            Assert.Null(repository.Latest());
+
+            var run = await session.ImportAsync(User, [file.Id], import, CancellationToken.None);
+            Assert.False(Assert.Single(run.Results).CanOpen);
+            Assert.Equal(fixture.InputHash, Assert.Single(run.Results).InputHash);
+            Assert.Empty(Directory.GetFiles(Path.Combine(root, "published"), "*", SearchOption.AllDirectories));
+            Assert.Single(storage.ReadIdentities);
+            Assert.False(session.IsCurrent());
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => session.ImportAsync(User, [file.Id], import, CancellationToken.None));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    sealed class RejectingEngine : IScanEngine
+    {
+        public string Name => "RejectingEngine";
+        public Task<ScanOutcome> ScanAsync(ScanInput input, CancellationToken cancel) =>
+            Task.FromResult(new ScanOutcome(ScanStatus.Detected));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
