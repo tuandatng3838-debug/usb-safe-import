@@ -36,12 +36,30 @@ Giai đoạn 4 trên hai máy thật và Task 10 vẫn mở. Còn chờ xác th�
 
 ## Q2 · Lịch sử API qua khởi động lại
 
-**Sol đã nghiệm thu đạt 4/4 ca lab mô phỏng theo ủy quyền của Tuấn Đạt.** Tuấn Đạt đã duyệt Q2 và cho phép commit, tích hợp vào nhánh Q1 và push lên GitHub. Worktree nghiệm thu tại `D:\ai_located\sol-task10\q2-api`, worktree detached từ `7754a2c1e0b714676fb223eae5f6d67ac40680b1`.
+**Q2 đạt 4/4 ca giả lập.** Sol nghiệm thu theo ủy quyền. Tuấn Đạt đã duyệt Q2 và cho phép tích hợp, commit và push lên GitHub.
+
+### Bàn giao Q2 cho Dot
+
+Nhánh [integration/usb-safe-import-fat32](https://github.com/tuandatng3838-debug/usb-safe-import/tree/integration/usb-safe-import-fat32) đã tích hợp theo kiểu fast-forward từ [Q1](https://github.com/tuandatng3838-debug/usb-safe-import/commit/7754a2c1e0b714676fb223eae5f6d67ac40680b1) tới [commit Q2 đã kiểm tra](https://github.com/tuandatng3838-debug/usb-safe-import/commit/4a16a066eac4e3edce8a909125d9d1e5fa613637). Bản tích hợp tại `D:\ai_located\sol-task10\prior-github`. Commit tiếp theo chỉ cập nhật biên bản này. Khi nhận bàn giao, dùng đầu nhánh tích hợp để có cả mã và kết quả. Thư mục `D:\ai_located\sol-task10\q2-api` giữ đúng commit Q2 ở chế độ detached.
+
+| Kiểm tra lại trên nhánh Q1 sau tích hợp | Kết quả |
+| --- | --- |
+| `pwsh -NoProfile -File tools/Run.ps1 verify` | Mã 0. Build Release 0 lỗi, 0 cảnh báo. Chạy mới 268/268 test, 0 bỏ qua. |
+| CentralLab Release với `--test` | Mã 0. 16 PASS khớp lần nghiệm thu, 12 dòng đầu khớp Q1. Bốn ca Q2 đều đạt. |
+| Demo Release với `--no-build` | Mã 0. Năm ảnh trạng thái khớp Q1. Toàn bộ đầu ra khớp nghiệm thu khi bỏ qua PID. |
+
+```text
+Khởi động lại thật: PID con 25272 → PID cha 34432; trước gửi lại hàng đợi A=1; lịch sử gốc A=2, B=1.
+Gửi lại sau khởi động lại: HTTP 204, bản ghi được nhận đúng một lần.
+Gửi lại cùng mã với dữ liệu khác: HTTP 409, hàng đợi giữ 1 bản ghi chờ; lịch sử và máy B không đổi.
+```
+
+Sau khi tiến trình ghi thoát, lịch sử A và B đã đủ trước khi gửi bù. HTTP 204 đưa hàng đợi gốc về 0. Bản xung đột vẫn chờ riêng. Trong mỗi ảnh thứ tư và thứ năm có đúng một dòng rút #2, phiên 7. A vẫn offline với heartbeat 00:00:30Z sau gửi bù, chỉ online khi nhận heartbeat lúc 00:02:00Z. B tiếp tục online với phiên 8 và kết quả deny. Các log kiểm tra tích hợp nằm ngoài Git tại `D:\ai_located\sol-task10` gồm `q2-integrated-verify.log`, `q2-integrated-test.log` và `q2-integrated-demo.log`. Đã đối chiếu đường dẫn Q2 trong [bản đồ tra cứu](../WORK-TREE.md).
 
 ### Kiểm tra bằng PowerShell 7 và .NET 8 SDK
 
 ```powershell
-Set-Location 'D:\ai_located\sol-task10\q2-api'
+Set-Location 'D:\ai_located\sol-task10\prior-github'
 $env:MSBuildEnableWorkloadResolver = 'false'
 pwsh -NoProfile -File tools/Run.ps1 verify
 dotnet run --project tools/CentralLab -c Release -- --test
@@ -75,7 +93,7 @@ Gửi lại cùng mã với dữ liệu khác: HTTP 409, hàng đợi giữ 1 b�
 - Baseline 12 PASS, 5 ảnh. Q2 verify chạy đạt 268/268. Sau restore lại để xử lý NU1900, verify build 0 cảnh báo, 0 lỗi và dùng lại cache 268 PASS. Hai lệnh CentralLab đạt 16 PASS. Cả 12 dòng đầu và nội dung năm ảnh khớp Q1. Đã review diff, tệp mới và [bản đồ tra cứu](../WORK-TREE.md). Bằng chứng ở thư mục cha gồm q2-verify.log, q2-recheck.log, q2-accepted-candidate-test.log và q2-accepted-candidate-demo.log.
 - Kinh nghiệm cho Flash. Dùng UTF-8 khi gọi Aider qua Git Bash trên Windows. Sau khi chuyển sang băm credential, bỏ biến tạm trùng tên gây CS0136. Cộng đủ bốn nhịp 30 giây khi mở lại để tránh đọc sai trạng thái A ở giây 60. Dùng chung hàm gửi của Agent để kiểm tra mã HTTP và thao tác xoá hàng đợi.
 
-Các đường dẫn sửa hoặc thêm so với SHA trên, kể cả tệp chưa theo dõi
+### Tệp đã tích hợp so với Q1
 
 - `docs/handoffs/task10-central-lab.md`
 - `docs/WORK-TREE.md`
@@ -87,6 +105,6 @@ Các đường dẫn sửa hoặc thêm so với SHA trên, kể cả tệp chư
 - `tools/CentralLab/README.md`
 - `tools/CentralLab/RestartChecks.cs`
 
-### Tiếp theo
+### Tiếp theo cho Dot
 
-Giai đoạn 4 và Task 10 vẫn mở. Hai máy thật, mất mạng, mất điện, USB và audit tại nguồn, nhập cục bộ, HTTPS, mạng và chính sách vẫn chờ. E02–E04 tiếp tục hoãn. Task 7–9 nằm ngoài Q2.
+Thông báo Tuấn Đạt kết quả tích hợp Q2 và chờ chỉ thị cho mốc kế tiếp. Giai đoạn 4 và Task 10 vẫn mở. Hai máy thật, mất mạng, mất điện, USB và audit tại nguồn, nhập cục bộ, HTTPS, mạng và chính sách vẫn chờ. E02–E04 tiếp tục hoãn. Task 7–9 nằm ngoài Q2.
