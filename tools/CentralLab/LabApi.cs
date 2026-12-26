@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
 
 internal sealed class LabApi : HttpMessageHandler
 {
@@ -15,14 +17,56 @@ internal sealed class LabApi : HttpMessageHandler
     internal const int CadenceSeconds = 30;
     internal const int OfflineSeconds = 3 * CadenceSeconds;
 
-    internal DateTime UtcNow { get; private set; } = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime InitialUtcNow = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    private readonly Machine[] machines;
+    private LabStore? store;
 
-    private readonly Machine[] machines = [new("A", TokenA), new("B", TokenB)];
+    internal DateTime UtcNow { get; private set; }
+
+    internal LabApi() : this(InitialUtcNow, null) { }
+
+    internal LabApi(string databasePath, DateTime utcNow)
+        : this(databasePath, utcNow, createDatabase: false) { }
+
+    internal LabApi(string databasePath, DateTime utcNow, bool createDatabase)
+        : this(ValidateClock(utcNow),
+            createDatabase ? LabStore.Create(databasePath) : LabStore.Open(databasePath)) { }
+
+    private LabApi(DateTime utcNow, LabStore? store)
+    {
+        UtcNow = utcNow;
+        this.store = store;
+        if (store is null)
+        {
+            machines = [new("A", TokenA), new("B", TokenB)];
+            return;
+        }
+
+        try
+        {
+            var loaded = store.ReadMachines().Select(state => new Machine(state)).ToArray();
+            foreach (var report in store.ReadEvents())
+                loaded.Single(machine => machine.Id == report.Machine).Events.Add(report.EventId, report);
+            machines = loaded;
+        }
+        catch
+        {
+            store.Dispose();
+            throw;
+        }
+    }
 
     internal static string Heartbeat(string machine) => $"/v1/machines/{machine}/heartbeat";
     internal static string Events(string machine) => $"/v1/machines/{machine}/events";
     internal void Advance(int seconds) => UtcNow = UtcNow.AddSeconds(seconds);
-    internal void Revoke(string machine) => machines.Single(m => m.Id == machine).Authorization = null;
+
+    internal void Revoke(string machine)
+    {
+        var target = machines.Single(m => m.Id == machine);
+        if (store is not null && target.EnrollmentConsumed)
+            store.Revoke(target.Id);
+        target.Revoke();
+    }
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
@@ -34,6 +78,7 @@ internal sealed class LabApi : HttpMessageHandler
         string path = uri.PathAndQuery;
         if (request.Method == HttpMethod.Post && path == Enrollment)
         {
+
             if (request.Headers.Contains("Authorization"))
                 return Status(HttpStatusCode.Forbidden);
 
@@ -48,19 +93,30 @@ internal sealed class LabApi : HttpMessageHandler
                 return Status(HttpStatusCode.Unauthorized);
 
             string credential = Guid.NewGuid().ToString("N");
-            machine.Authorization = "Bearer " + credential;
-            machine.Token = null;
+            byte[] digest = DigestCredential(credential);
+            if (store is not null)
+            {
+                try
+                {
+                    store.ConsumeEnrollment(machine.Id, digest);
+                }
+                catch (Exception ex) when (IsStorageFailure(ex))
+                {
+                    return Status(HttpStatusCode.ServiceUnavailable);
+                }
+            }
+            machine.Consume(digest);
+
             return Json(new { credential });
         }
 
         string? authorization = ReadAuthorization(request);
-        var agent = machines.FirstOrDefault(m => m.Authorization is not null && m.Authorization == authorization);
+        var agent = authorization is null ? null : machines.FirstOrDefault(m => m.IsAuthorized(authorization));
 
         if (request.Method == HttpMethod.Get && path == Fleet)
         {
             if (authorization != Viewer)
                 return Status(agent is null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden);
-
             return Json(machines.Select(m => m.Snapshot(UtcNow)).ToArray());
         }
 
@@ -81,27 +137,83 @@ internal sealed class LabApi : HttpMessageHandler
                 if (report is null)
                     return Status(HttpStatusCode.BadRequest);
 
+                if (store is not null)
+                {
+                    EventWriteResult outcome;
+                    try
+                    {
+                        outcome = store.StoreEvent(report);
+                    }
+                    catch (Exception ex) when (IsStorageFailure(ex))
+                    {
+                        return Status(HttpStatusCode.ServiceUnavailable);
+                    }
+                    if (outcome == EventWriteResult.Conflict)
+                        return Status(HttpStatusCode.Conflict);
+                    if (outcome == EventWriteResult.Retry)
+                    {
+                        target.Events.TryAdd(report.EventId, report);
+                        return Status(HttpStatusCode.NoContent);
+                    }
+                    target.Events.Add(report.EventId, report);
+                    return Status(HttpStatusCode.NoContent);
+                }
                 if (target.Events.TryGetValue(report.EventId, out var previous) && previous != report)
                     return Status(HttpStatusCode.Conflict);
 
                 target.Events.TryAdd(report.EventId, report);
+
                 return Status(HttpStatusCode.NoContent);
             }
-
             if (fields is not { Count: 2 } || !fields.TryGetValue("policyState", out var stateValue) ||
                 stateValue is not string state || state is not ("applied" or "pending") ||
                 !fields.TryGetValue("policyVersion", out var versionValue) ||
                 versionValue is not int version || version is not (1 or 2))
                 return Status(HttpStatusCode.BadRequest);
 
-            target.PolicyState = state;
-            target.PolicyVersion = version;
-            target.LastContactUtc = UtcNow;
+            if (store is not null)
+            {
+                try
+                {
+                    store.RecordHeartbeat(target.Id, UtcNow, state, version);
+                }
+                catch (Exception ex) when (IsStorageFailure(ex))
+                {
+                    return Status(HttpStatusCode.ServiceUnavailable);
+                }
+            }
+            target.RecordHeartbeat(UtcNow, state, version);
             return Status(HttpStatusCode.NoContent);
         }
-
         return Status(HttpStatusCode.NotFound);
     }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            store?.Dispose();
+            store = null;
+        }
+        base.Dispose(disposing);
+    }
+
+    private static DateTime ValidateClock(DateTime utcNow) => utcNow.Kind == DateTimeKind.Utc
+        ? utcNow
+        : throw new ArgumentException("Clock must be UTC.", nameof(utcNow));
+
+    private static bool IsStorageFailure(Exception exception) =>
+        exception is SqliteException or IOException or UnauthorizedAccessException;
+
+    private static byte[] DigestCredential(string credential) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes(credential));
+
+    private static string TokenFor(string machine) => machine switch
+    {
+        "A" => TokenA,
+        "B" => TokenB,
+        _ => throw new ArgumentException("Unknown machine.", nameof(machine))
+    };
 
     private static string? ReadAuthorization(HttpRequestMessage request)
     {
@@ -154,15 +266,70 @@ internal sealed class LabApi : HttpMessageHandler
         Content = JsonContent.Create(value)
     };
 
-    private sealed class Machine(string id, string token)
+    private sealed class Machine
     {
-        internal string Id { get; } = id;
-        internal string? Token { get; set; } = token;
-        internal string? Authorization { get; set; }
-        internal DateTime? LastContactUtc { get; set; }
-        internal string? PolicyState { get; set; }
-        internal int? PolicyVersion { get; set; }
+        internal Machine(string id, string token)
+        {
+            Id = id;
+            Token = token;
+        }
+
+        internal Machine(StoredMachine state)
+        {
+            Id = state.Machine;
+            EnrollmentConsumed = state.EnrollmentConsumed;
+            Revoked = state.Revoked;
+            CredentialDigest = state.CredentialDigest;
+            LastContactUtc = state.LastContactUtc;
+            PolicyState = state.PolicyState;
+            PolicyVersion = state.PolicyVersion;
+            Token = state.EnrollmentConsumed ? null : TokenFor(state.Machine);
+        }
+
+        internal string Id { get; }
+        internal bool EnrollmentConsumed { get; private set; }
+        internal bool Revoked { get; private set; }
+        internal string? Token { get; private set; }
+        internal byte[]? CredentialDigest { get; private set; }
+        internal DateTime? LastContactUtc { get; private set; }
+        internal string? PolicyState { get; private set; }
+        internal int? PolicyVersion { get; private set; }
         internal Dictionary<int, UsbEvent> Events { get; } = new();
+
+        internal void Consume(byte[] digest)
+        {
+            Token = null;
+            EnrollmentConsumed = true;
+            Revoked = false;
+            CredentialDigest = digest;
+        }
+
+        internal void Revoke()
+        {
+            if (!EnrollmentConsumed)
+                return;
+            Revoked = true;
+            CredentialDigest = null;
+        }
+
+        internal void RecordHeartbeat(DateTime utcNow, string state, int version)
+        {
+            PolicyState = state;
+            PolicyVersion = version;
+            LastContactUtc = utcNow;
+        }
+
+        internal bool IsAuthorized(string authorization)
+        {
+            if (CredentialDigest is not { } expected)
+                return false;
+            const string scheme = "Bearer ";
+            if (!authorization.StartsWith(scheme, StringComparison.Ordinal) ||
+                authorization.Length == scheme.Length)
+                return false;
+            byte[] actual = DigestCredential(authorization[scheme.Length..]);
+            return CryptographicOperations.FixedTimeEquals(expected, actual);
+        }
 
         internal FleetRow Snapshot(DateTime now)
         {

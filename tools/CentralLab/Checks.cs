@@ -474,6 +474,21 @@ internal static class Checks
                     && File.Exists(Path.Combine(mixedDir, "A-2.json")),
                 "Corrupt queue state was not preserved.");
             Pass();
+            stage = "Q2 disk restart persists full state and fails closed";
+            await RestartChecks.CheckDiskRestartAsync();
+            Pass();
+
+            stage = "Q2 lost ACK replay after restart is one 204 with identical state";
+            await RestartChecks.CheckLostAckReplayAsync();
+            Pass();
+
+            stage = "Q2 conflict after restart retains its queue and leaves B independent";
+            await RestartChecks.CheckConflictAndBAsync();
+            Pass();
+
+            stage = "Q2 old session detach cannot close a newer session after restart";
+            await RestartChecks.CheckSessionAndHeartbeatAsync();
+            Pass();
             return 0;
         }
         catch (CheckFailure ex)
@@ -538,13 +553,13 @@ internal static class Checks
             $"Wrong policy version for {machine}.");
     }
 
-    private static void Require(bool condition, string message)
+    internal static void Require(bool condition, string message)
     {
         if (!condition)
             throw new CheckFailure(message);
     }
 
-    private static void RequireThrows(Action action, string message)
+    internal static void RequireThrows(Action action, string message)
     {
         try
         {

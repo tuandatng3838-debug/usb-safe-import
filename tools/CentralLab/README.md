@@ -8,7 +8,19 @@ dotnet run --project tools/CentralLab -c Release -- --test
 dotnet run --project tools/CentralLab -c Release --no-build
 ```
 
-Kiểm tra 12 dòng PASS và mã thoát 0. Demo tự chuyển qua năm ảnh chụp trạng thái theo đồng hồ UTC giả. Ở mốc 00:02:00, A quá hạn heartbeat 90 giây, B còn online. Ảnh thứ ba chưa có dòng rút USB A; hàng đợi A in ra `Hàng đợi A trước khi gửi: 1 bản ghi chờ`, rồi `Hàng đợi A sau khi mất ACK: 1 bản ghi chờ`, rồi `Hàng đợi A sau khi gửi lại: 0 bản ghi chờ`. Lần gửi đầu được API chấp nhận (204) nhưng ACK không về Agent nên bản ghi vẫn chờ; lần gửi lại nhận 204 và hàng đợi rỗng. Hai ảnh sau (gửi bù sau mất ACK, kết nối lại) đều có đúng một dòng rút USB A #2, không nhân đôi. Lúc này thời điểm liên hệ của A vẫn là 00:00:30. Chỉ khi heartbeat đến, A mới chuyển lại online. Máy B vẫn ghi nhận USB B, quyết định deny và audit failed. Trạng thái gắn vật lý do Agent báo độc lập với quyết định cho phép dùng USB.
+Kiểm tra 16 dòng PASS và mã thoát 0. 12 nhóm đầu giữ các ca MVP và Q1. Bốn nhóm Q2 kiểm tra lịch sử sau restart, mất ACK, xung đột ID và phiên USB cùng heartbeat. Demo có năm ảnh trạng thái theo đồng hồ UTC giả.
+
+## Q2 · Đối chiếu sau khởi động lại
+
+1. Đối chiếu hai PID. Tiến trình ghi đã thoát khi tiến trình đọc mở lại SQLite và hàng đợi. Trước khi gửi lại, A đã có hai sự kiện phiên 7, B có một sự kiện phiên 8. Cả hai máy đều dùng ID 1.
+2. Hàng đợi A lần lượt còn 1 trước khi gửi, 1 sau mất ACK, 1 khi mở lại và 0 sau khi nhận 204. Ở mỗi ảnh cuối chỉ có một dòng rút USB A #2.
+3. Gửi dữ liệu khác cho A #2 nhận 409. Bản xung đột vẫn chờ riêng, lịch sử gốc giữ nguyên. B vẫn online, USB B gắn với deny và audit failed.
+4. Lúc 00:02:00, A vẫn offline sau gửi bù. Lần liên hệ cuối là 00:00:30Z. Heartbeat mới đưa A về online lúc 00:02:00Z. USB A đã rút, cả hai sự kiện vẫn còn.
+
+
+Ca đầu Q2 thử mở lại kho bị thiếu hoặc hỏng và ép SQLite từ chối ghi. Kỳ vọng HTTP 503 khi ghi thất bại. Bản ghi vẫn chờ và lịch sử vẫn trống cả trước lẫn sau khi mở lại. Ca này cũng kiểm tra quyền truy cập và mở lại kho lúc 00:02:30 để xác nhận B chuyển offline đúng 90 giây kể từ heartbeat cuối.
+
+SQLite dùng một dòng sự kiện với khoá chính ghép theo máy và eventId để lưu cả lịch sử và dấu gửi trùng. API trả 204 sau khi giao dịch hoàn tất. Lỗi ghi giữ bản chờ. Khi mở lại, API nạp lịch sử, dựng lại phiên USB, đọc thời điểm heartbeat và chính sách cuối, rồi tính trạng thái theo giờ UTC giả của lần mở. Thông tin đăng ký đã dùng và trạng thái thu hồi tồn tại qua restart. API lưu giá trị băm của thông tin xác thực Agent giả lập.
 
 ## Quyền và dữ liệu v1
 
@@ -33,6 +45,6 @@ Mã truy vết là cặp máy và eventId. Gửi lại cùng bản ghi trả 204
 
 ## Giới hạn nghiệm thu
 
-Hai Agent và API trao đổi tuần tự trong một tiến trình bằng HttpMessageHandler; hàng đợi chỉ có một người ghi. Danh tính và dữ liệu đều giả lập. API, thông tin đăng ký và lịch sử chỉ nằm trong RAM cho đến khi thoát. Demo mô phỏng Agent khởi động lại bằng cách dựng lại hàng đợi từ các tệp giả trong thư mục fixture tạm, trong cùng một lần chạy và API vẫn còn trong bộ nhớ; thư mục tạm bị xoá khi thoát. Demo chạy lại từ đầu mỗi lần. Không mở cổng, đọc USB thật hoặc gọi Helper.
+Hai Agent và API giả lập trao đổi tuần tự trong từng tiến trình. Mỗi lần chạy tạo thư mục tạm riêng và dọn sau demo. Chỉ một tiến trình sử dụng kho dữ liệu lab tại mỗi thời điểm. Bộ kiểm tra Q1 dùng API trong RAM. Q2 dùng tệp SQLite cục bộ và hàng đợi trên đĩa. Lab không mở cổng, đọc USB thật hay gọi Helper.
 
-Giai đoạn 4 còn cần hai máy thật, xác thực API qua HTTPS và cấp/thu hồi danh tính thật, đối chiếu USB A/B với audit tại nguồn, kiểm tra hàng đợi bền qua restart, mất mạng và khả năng nhập cục bộ. Việc dựng lại hàng đợi trong demo không kiểm chứng triển khai máy/tiến trình thật hay restart server bền. Task 6 E02–E04 tạm hoãn. Phần Explorer chưa qua nghiệm thu. Subnet router, quyền mạng và điều khiển chính sách từ xa thuộc các mốc sau.
+Giai đoạn 4 còn cần hai máy thật, xác thực API qua HTTPS và cấp/thu hồi danh tính thật, đối chiếu USB A/B với audit tại nguồn, kiểm tra hàng đợi bền qua restart, mất mạng và khả năng nhập cục bộ. Task 6 E02–E04 tạm hoãn. Phần Explorer chưa qua nghiệm thu. Subnet router, quyền mạng và điều khiển chính sách từ xa thuộc các mốc sau.

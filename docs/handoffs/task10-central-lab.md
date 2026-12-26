@@ -33,3 +33,60 @@ Trên nhánh tích hợp, PowerShell 7 chạy tools/Run.ps1 verify thành công,
 Bước độc lập đề xuất cho Dot là kiểm tra khả năng khôi phục lịch sử API cục bộ sau khi khởi động lại bằng dữ liệu tổng hợp. Khi API đã lưu và mất xác nhận, khởi động lại cả hai phía rồi gửi bù. Mỗi cặp máy và ID phải có đúng một sự kiện, đúng phiên USB và thời điểm heartbeat.
 
 Giai đoạn 4 trên hai máy thật và Task 10 vẫn mở. Còn chờ xác thực và thu hồi trên hai endpoint, đối chiếu USB và audit tại nguồn, mất mạng thật và kiểm tra nhập cục bộ. E02–E04 tiếp tục tạm hoãn. Các bước lab thật và thay đổi mạng hoặc chính sách cần chỉ thị riêng.
+
+## Q2 · Lịch sử API qua khởi động lại
+
+**Sol đã nghiệm thu đạt 4/4 ca lab mô phỏng theo ủy quyền của Tuấn Đạt.** Tuấn Đạt đã duyệt Q2 và cho phép commit, tích hợp vào nhánh Q1 và push lên GitHub. Worktree nghiệm thu tại `D:\ai_located\sol-task10\q2-api`, worktree detached từ `7754a2c1e0b714676fb223eae5f6d67ac40680b1`.
+
+### Kiểm tra bằng PowerShell 7 và .NET 8 SDK
+
+```powershell
+Set-Location 'D:\ai_located\sol-task10\q2-api'
+$env:MSBuildEnableWorkloadResolver = 'false'
+pwsh -NoProfile -File tools/Run.ps1 verify
+dotnet run --project tools/CentralLab -c Release -- --test
+dotnet run --project tools/CentralLab -c Release --no-build
+```
+
+Cả ba lệnh trả mã 0. Build có 0 cảnh báo và 0 lỗi. Verify dùng lại 268 kết quả PASS. CentralLab chạy trực tiếp đạt 16 PASS, gồm 12 dòng khớp Q1 và 4 dòng Q2. Sol đối chiếu toàn bộ năm ảnh trạng thái của [demo](../../tools/CentralLab/README.md) với baseline Q1, không có sai khác.
+
+| Ca | Dấu hiệu cần thấy | Người nghiệm thu |
+| --- | --- | --- |
+| 1. Lịch sử đã ghi | Hai PID khác nhau. Trước khi gửi lại, hàng đợi A=1, lịch sử A=2 và B=1. Cả hai máy có sự kiện #1. | Đạt · PID 24668 và 33616, A=2, B=1 trước gửi bù |
+| 2. Mất ACK | Hàng đợi gốc 1 → 1 → 1 khi mở lại → 0 sau HTTP 204. Trong từng ảnh thứ tư và thứ năm chỉ có một lần rút USB A #2 phiên 7. | Đạt · 204, hàng đợi về 0, mỗi ảnh cuối đúng một dòng #2 |
+| 3. Xung đột | HTTP 409 khi thay nội dung A #2. Hàng đợi thử xung đột còn một sự kiện. Lịch sử gốc giữ nguyên. B vẫn online, phiên 8, deny và audit failed. | Đạt · 409, giữ 1 bản chờ, B độc lập |
+| 4. Phiên và heartbeat | Sau gửi bù, A offline, lần cuối 00:00:30Z. Heartbeat lúc 00:02:00Z đưa A về online. USB A đã rút. PASS cuối kiểm tra bản rút cũ không đóng phiên mới. | Đạt · A chỉ online sau heartbeat mới. Phiên mới vẫn mở khi phiên cũ rút |
+
+Sol chạy lại theo ủy quyền và đối chiếu với bản gốc. Ba log ở thư mục cha worktree gồm `q2-sol-acceptance-verify.log`, `q2-sol-acceptance-test.log` và `q2-sol-acceptance-demo.log`. Kết quả áp dụng cho A/B giả lập trên một máy.
+
+### Bằng chứng kỹ thuật của Sol
+
+[LabStore.cs](../../tools/CentralLab/LabStore.cs) lưu lịch sử và chống trùng bằng một hàng SQLite cho mỗi cặp máy và ID. API trả 204 sau commit và đối chiếu toàn bộ nội dung khi gặp khoá cũ. Kho lưu trạng thái đăng ký, thu hồi, dấu băm thông tin xác thực giả, heartbeat UTC và chính sách. Các yêu cầu trao đổi tuần tự trong lab.
+
+[RestartChecks.cs](../../tools/CentralLab/RestartChecks.cs) chạy tiến trình ghi có API và Agent giả. Sau khi nhận 204, Agent mô phỏng mất ACK. Tiến trình cha chờ tiến trình ghi thoát thành công rồi mở lại SQLite và hàng đợi từ đĩa. Kênh riêng chuyển thông tin xác thực giả và văn bản demo. API đọc lại lịch sử trước khi Agent gửi bù. Mỗi lần chạy dùng một thư mục tạm.
+
+```text
+Khởi động lại thật: PID con 24668 → PID cha 33616; trước gửi lại hàng đợi A=1; lịch sử gốc A=2, B=1.
+Gửi lại sau khởi động lại: HTTP 204, bản ghi được nhận đúng một lần.
+Gửi lại cùng mã với dữ liệu khác: HTTP 409, hàng đợi giữ 1 bản ghi chờ; lịch sử và máy B không đổi.
+```
+
+- Ép giao dịch ghi lỗi trả 503, giữ hàng đợi, không xuất hiện sự kiện sau mở lại. Kho thiếu và hỏng bị từ chối. Kiểm tra đăng ký lại, thu hồi, quyền xem và ghi chéo sau restart. Đồng hồ mở lại lúc 00:02:30 cho B offline đúng hạn. Tiến trình ghi chạy riêng để lại hai tệp, gồm SQLite 20.480 byte. Đối chiếu dữ liệu hai tệp với hai chuỗi xác thực Agent giả cho 0 kết quả. Đầu ra test và demo không có Bearer hoặc mã xác thực.
+- Baseline 12 PASS, 5 ảnh. Q2 verify chạy đạt 268/268. Sau restore lại để xử lý NU1900, verify build 0 cảnh báo, 0 lỗi và dùng lại cache 268 PASS. Hai lệnh CentralLab đạt 16 PASS. Cả 12 dòng đầu và nội dung năm ảnh khớp Q1. Đã review diff, tệp mới và [bản đồ tra cứu](../WORK-TREE.md). Bằng chứng ở thư mục cha gồm q2-verify.log, q2-recheck.log, q2-accepted-candidate-test.log và q2-accepted-candidate-demo.log.
+- Kinh nghiệm cho Flash. Dùng UTF-8 khi gọi Aider qua Git Bash trên Windows. Sau khi chuyển sang băm credential, bỏ biến tạm trùng tên gây CS0136. Cộng đủ bốn nhịp 30 giây khi mở lại để tránh đọc sai trạng thái A ở giây 60. Dùng chung hàm gửi của Agent để kiểm tra mã HTTP và thao tác xoá hàng đợi.
+
+Các đường dẫn sửa hoặc thêm so với SHA trên, kể cả tệp chưa theo dõi
+
+- `docs/handoffs/task10-central-lab.md`
+- `docs/WORK-TREE.md`
+- `tools/CentralLab/CentralLab.csproj`
+- `tools/CentralLab/Checks.cs`
+- `tools/CentralLab/LabApi.cs`
+- `tools/CentralLab/LabStore.cs`
+- `tools/CentralLab/Program.cs`
+- `tools/CentralLab/README.md`
+- `tools/CentralLab/RestartChecks.cs`
+
+### Tiếp theo
+
+Giai đoạn 4 và Task 10 vẫn mở. Hai máy thật, mất mạng, mất điện, USB và audit tại nguồn, nhập cục bộ, HTTPS, mạng và chính sách vẫn chờ. E02–E04 tiếp tục hoãn. Task 7–9 nằm ngoài Q2.
