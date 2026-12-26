@@ -4,7 +4,7 @@
 
 Phát hành một ZIP `win-x64` từ CI, chạy bằng tài khoản thường trên Windows có .NET 8 Desktop Runtime x64. App chỉ hiện banner khi có điều kiện môi trường chưa đạt. Khi Windows Sandbox không khả dụng, app khóa chức năng mở tệp và vẫn cho kiểm tra tệp, xem lịch sử, xuất PDF. Demo chỉ dùng mẫu ghim theo hash, Worker chạy trong AppContainer và Sandbox dùng share chỉ đọc.
 
-Triển khai trên `integration/usb-safe-import-demo` trong worktree `C:/Users/zbook/.codex/worktrees/usb-demo-integration/projectUSB`. Mốc bàn giao ứng dụng là `347f66720f2fa654044378219867fd6a89e94c35`. Lần kiểm tra gần nhất, nhánh tích hợp sạch ở `a07ac26b7dcfbed2de1b024cbd150bcbb3f666ed` và chỉ khác mốc ứng dụng ở tài liệu bàn giao. Patch gốc đã được áp sạch thành commit `830debc9a43f37df6eb11b85ca9d4f7e6b869243`. Bằng chứng bàn giao dùng làm mốc đối chiếu khi kiểm ứng viên mới. [Bàn giao demo](Ban-Giao-Demo.md)
+Triển khai trên `integration/usb-safe-import-demo` trong worktree `C:/Users/LabUser/.codex/worktrees/usb-demo-integration/projectUSB`. Mốc bàn giao ứng dụng là `347f66720f2fa654044378219867fd6a89e94c35`. Lần kiểm tra gần nhất, nhánh tích hợp sạch ở `a07ac26b7dcfbed2de1b024cbd150bcbb3f666ed` và chỉ khác mốc ứng dụng ở tài liệu bàn giao. Patch gốc đã được áp sạch thành commit `830debc9a43f37df6eb11b85ca9d4f7e6b869243`. Bằng chứng bàn giao dùng làm mốc đối chiếu khi kiểm ứng viên mới. [Bàn giao demo](Ban-Giao-Demo.md)
 
 ## A–B. Chuẩn bị và tạo gói CI
 
@@ -51,6 +51,12 @@ Trên máy thử, dùng PowerShell x64 dưới cùng tài khoản sẽ mở app.
 - **PP-E1.** Xác nhận edition Pro x64 và `SandboxInstallState=Disabled`. Đối chiếu `LastBootUtc` với thời điểm người vận hành tắt tính năng để xác nhận đã khởi động lại sau thao tác.
 - **PP-E2.** Cả `DefenderPlatformScanner` và `DefenderProgramFilesScanner` phải là `Absent`. Nếu có giá trị `Unknown`, kiểm lại quyền đọc và trạng thái thư mục trên máy lab.
 - Đối chiếu hành vi app theo mục E rồi mới chấm kết quả. JSON ghi điều kiện máy và gói đang thử.
+
+### Tiến độ ứng viên FAT32 `edf7a6f`
+
+- [x] PP-E1 `VM_VERIFIED` trên Windows 10 Pro x64, Sandbox Disabled sau boot mới, kiểm tra/khóa mở, audit và đối chiếu PDF đạt.
+- [x] PP-E2 `VM_VERIFIED` trên lab3 Windows Server 2022 Standard Server Core x64, cả hai vị trí scanner `Absent` dưới token thường. Banner đúng, PNG hợp lệ bị từ chối vì thiếu Defender, audit 4 sự kiện, SQLite khớp và không có đầu ra. Đã cài lại Defender, reboot và phục hồi kết nối mạng VM. [Bằng chứng](handoffs/portable-preflight-lab2.md#pp-e2--thiếu-microsoft-defender).
+- [x] PP-E3 đã đạt trên ZIP phát hành `9339bff` theo [bàn giao hậu demo](handoffs/post-demo.md), chưa thử lại trên ZIP `edf7a6f`. [Biên bản PP-E1/PP-E2](handoffs/portable-preflight-lab2.md).
 
 ## F–H. Bằng chứng và điều kiện merge
 
