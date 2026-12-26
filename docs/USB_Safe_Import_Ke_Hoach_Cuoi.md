@@ -160,7 +160,7 @@ Trường hợp danh sách trống, dùng **Chưa thấy ổ USB có thể chọ
 
 ## Task 10 — Quản lý tập trung qua Tailscale subnet router
 
-**Tiến độ mô phỏng** — Tuấn Đạt đã nghiệm thu [MVP CentralLab](handoffs/task10-central-lab.md), đạt 4/4 tiêu chí trên dữ liệu tổng hợp. Giai đoạn 4 còn chờ hai máy thật. Task 6 E02–E04 tạm hoãn.
+**Tiến độ mô phỏng** — Tuấn Đạt đã nghiệm thu [MVP CentralLab và hàng đợi Agent Q1](handoffs/task10-central-lab.md), mỗi mốc đạt 4/4 tiêu chí cục bộ. Giai đoạn 4 còn chờ hai máy thật. Task 6 E02–E04 tạm hoãn.
 
 Máy Windows hiện tại làm Admin Dashboard + API và Tailscale subnet router. Phạm vi pilot gồm 2–3 máy trạm chạy USB Guard Agent và một thiết bị quản trị từ xa. Thứ tự đã duyệt là PP-E2 → Helper/UAC → Explorer → Agent/Dashboard chỉ đọc → Tailscale subnet router → thay đổi chính sách có xác thực từ xa → pilot.
 

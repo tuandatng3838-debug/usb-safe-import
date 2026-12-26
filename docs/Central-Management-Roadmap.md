@@ -69,7 +69,7 @@ flowchart TD
 
 ### Giai đoạn 4 — Agent và Admin Dashboard chỉ đọc
 
-**Tiến độ mô phỏng** — Tuấn Đạt đã nghiệm thu [MVP CentralLab](handoffs/task10-central-lab.md), đạt 4/4 tiêu chí trên dữ liệu tổng hợp. Giai đoạn 4 còn chờ hai máy thật. Task 6 E02–E04 tạm hoãn.
+**Tiến độ mô phỏng** — Tuấn Đạt đã nghiệm thu [MVP CentralLab và hàng đợi Agent Q1](handoffs/task10-central-lab.md), mỗi mốc đạt 4/4 tiêu chí cục bộ. Giai đoạn 4 còn chờ hai máy thật. Task 6 E02–E04 tạm hoãn.
 
 - [ ] Chốt hợp đồng dữ liệu phiên bản hóa cho danh tính máy, heartbeat, sự kiện gắn/rút USB, quyết định ứng dụng, phiên bản chính sách, kết quả audit và mã truy vết. Ghi phạm vi dữ liệu cần quản lý và thời hạn lưu. Giữ nội dung tệp, khóa API và mật khẩu ở máy cục bộ.
 - [ ] Đăng ký được tối thiểu hai Agent có danh tính/credential riêng. Token đăng ký dùng một lần, máy không được đăng ký hoặc credential bị thu hồi bị từ chối. Agent xác thực API trung tâm và API xác thực từng Agent.

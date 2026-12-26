@@ -8,6 +8,7 @@ internal static class Checks
     {
         using var api = new LabApi();
         using var client = new HttpClient(api, disposeHandler: false) { BaseAddress = new(LabApi.Origin) };
+        var tempDirectories = new List<string>();
         string stage = "enrollment rejects any authorization and preserves both tokens";
 
         try
@@ -227,6 +228,252 @@ internal static class Checks
             await Expect(NoContent, HttpMethod.Post, heartbeatB, b, pending);
             AssertFleet(await Program.FleetSnapshot(client), "B", "online", api.UtcNow, "pending", 2);
             Pass();
+
+            stage = "queue keeps multiple pending reports across reopen and drains in order";
+            using var qApi = new LabApi();
+            using var qClient = new HttpClient(qApi, disposeHandler: false) { BaseAddress = new(LabApi.Origin) };
+            string qa = await Program.Enroll(qClient, "A", LabApi.TokenA);
+            string qb = await Program.Enroll(qClient, "B", LabApi.TokenB);
+            string queueDir = TempDirectory();
+            DateTime qStart = qApi.UtcNow;
+            await Expect(NoContent, HttpMethod.Post, LabApi.Heartbeat("A"), qa, Program.HeartbeatBody("applied", 1),
+                qClient);
+            await Expect(NoContent, HttpMethod.Post, LabApi.Heartbeat("B"), qb, Program.HeartbeatBody("applied", 1),
+                qClient);
+            var aAttach = new UsbEvent("A", "A", 11, 1, qStart, "attach", "allow", "ok", 1);
+            var aDetach = new UsbEvent("A", "A", 11, 2, qStart, "detach", "none", "ok", 1);
+            var bAttach = new UsbEvent("B", "B", 12, 2, qStart, "attach", "deny", "failed", 1);
+            new AgentQueue(queueDir, "A").Enqueue(aAttach);
+            new AgentQueue(queueDir, "A").Enqueue(aDetach);
+            new AgentQueue(queueDir, "B").Enqueue(bAttach);
+            var queueA = new AgentQueue(queueDir, "A");
+            var queueB = new AgentQueue(queueDir, "B");
+            Require(queueA.Pending().Length == 2 && queueA.Pending()[0] == aAttach && queueA.Pending()[1] == aDetach
+                && queueB.Pending().Length == 1 && queueB.Pending()[0] == bAttach,
+                "Reopened queues did not recover their own pending reports in order.");
+            RequireThrows(() => queueB.Enqueue(aAttach), "A machine queue accepted another machine's report.");
+            int bSends = 0;
+            var bSender = Program.Sender(qClient, qb);
+            var bDrained = await queueB.DrainAsync(report =>
+            {
+                bSends++;
+                return bSender(report);
+            });
+            Require(bDrained == new DrainReport(1, 0, null) && bSends == 1 && queueA.Pending().Length == 2,
+                "Draining one queue consumed another machine's reports.");
+            int aSends = 0;
+            var aSender = Program.Sender(qClient, qa);
+            var aDrained = await queueA.DrainAsync(report =>
+            {
+                aSends++;
+                return aSender(report);
+            });
+            Require(aDrained == new DrainReport(2, 0, null) && aSends == 2,
+                "Queued reports were not acknowledged exactly once.");
+            var emptyA = await queueA.DrainAsync(report =>
+            {
+                aSends++;
+                return aSender(report);
+            });
+            Require(emptyA == new DrainReport(0, 0, null) && aSends == 2, "An empty drain resent a report.");
+            string queueFleet = await Program.FleetSnapshot(qClient);
+            AssertFleet(queueFleet, "A", "online", qStart, "applied", 1);
+            AssertFleet(queueFleet, "B", "online", qStart, "applied", 1);
+            using (var queueView = JsonDocument.Parse(queueFleet))
+            {
+                var aRow = queueView.RootElement[0];
+                var bRow = queueView.RootElement[1];
+                var aHistory = aRow.GetProperty("history");
+                var bHistory = bRow.GetProperty("history");
+                Require(aHistory.GetArrayLength() == 2
+                        && aHistory[0].GetProperty("eventId").GetInt32() == 1
+                        && aHistory[0].GetProperty("kind").GetString() == "attach"
+                        && aHistory[1].GetProperty("eventId").GetInt32() == 2
+                        && aHistory[1].GetProperty("kind").GetString() == "detach"
+                        && aRow.GetProperty("connected").GetArrayLength() == 0,
+                    "Queued A history is not ordered attach then detach.");
+                Require(bHistory.GetArrayLength() == 1
+                        && bHistory[0].GetProperty("eventId").GetInt32() == 2
+                        && bRow.GetProperty("connected")[0].GetString() == "B",
+                    "Queued B history was not kept separate.");
+            }
+            Pass();
+
+            stage = "queue retains reports across lost ACK, rejection and conflict";
+            using var rApi = new LabApi();
+            using var rClient = new HttpClient(rApi, disposeHandler: false) { BaseAddress = new(LabApi.Origin) };
+            string ra = await Program.Enroll(rClient, "A", LabApi.TokenA);
+            string rb = await Program.Enroll(rClient, "B", LabApi.TokenB);
+            string retryDir = TempDirectory();
+            DateTime rStart = rApi.UtcNow;
+            await Expect(NoContent, HttpMethod.Post, LabApi.Heartbeat("A"), ra, Program.HeartbeatBody("pending", 2),
+                rClient);
+            await Expect(NoContent, HttpMethod.Post, LabApi.Heartbeat("B"), rb, Program.HeartbeatBody("applied", 1),
+                rClient);
+            var retryQueue = new AgentQueue(retryDir, "A");
+            var retryAttach = new UsbEvent("A", "A", 21, 1, rStart, "attach", "allow", "ok", 2);
+            var retryDetach = new UsbEvent("A", "A", 21, 2, rStart, "detach", "none", "ok", 2);
+            retryQueue.Enqueue(retryAttach);
+            retryQueue.Enqueue(retryDetach);
+            SendOutcome? lostProbe = null;
+            var lostSender = Program.Sender(rClient, ra);
+            var lostDrain = await retryQueue.DrainAsync(async report =>
+            {
+                SendOutcome actual = await lostSender(report);
+                lostProbe = actual;
+                return actual == SendOutcome.Acknowledged ? SendOutcome.Failed : actual;
+            });
+            Require(lostProbe == SendOutcome.Acknowledged && lostDrain == new DrainReport(0, 2, SendOutcome.Failed),
+                "Lost acknowledgement did not retain every queued report.");
+            string afterLost = await Program.FleetSnapshot(rClient);
+            using (var lostView = JsonDocument.Parse(afterLost))
+            {
+                var lostRow = lostView.RootElement[0];
+                Require(lostRow.GetProperty("history").GetArrayLength() == 1
+                        && lostRow.GetProperty("connected")[0].GetString() == "A",
+                    "Lost acknowledgement was not accepted by the API.");
+            }
+            var reopenedRetry = new AgentQueue(retryDir, "A");
+            int retrySends = 0;
+            var retrySender = Program.Sender(rClient, ra);
+            var retried = await reopenedRetry.DrainAsync(report =>
+            {
+                retrySends++;
+                return retrySender(report);
+            });
+            Require(retried == new DrainReport(2, 0, null) && retrySends == 2,
+                "Reopened queue did not drain after the lost acknowledgement.");
+            string afterRetry = await Program.FleetSnapshot(rClient);
+            AssertFleet(afterRetry, "A", "online", rStart, "pending", 2);
+            AssertFleet(afterRetry, "B", "online", rStart, "applied", 1);
+            using (var retryView = JsonDocument.Parse(afterRetry))
+            {
+                var retryRow = retryView.RootElement[0];
+                Require(retryRow.GetProperty("history").GetArrayLength() == 2
+                        && retryRow.GetProperty("history")[0].GetProperty("eventId").GetInt32() == 1
+                        && retryRow.GetProperty("history")[1].GetProperty("eventId").GetInt32() == 2
+                        && retryRow.GetProperty("history")[0].GetProperty("session").GetInt32() == 21
+                        && retryRow.GetProperty("history")[1].GetProperty("session").GetInt32() == 21
+                        && retryRow.GetProperty("connected").GetArrayLength() == 0,
+                    "Lost acknowledgement retry duplicated or reordered reports.");
+            }
+            var emptyRetry = await reopenedRetry.DrainAsync(report =>
+            {
+                retrySends++;
+                return retrySender(report);
+            });
+            Require(emptyRetry == new DrainReport(0, 0, null) && retrySends == 2,
+                "Empty drain resent an acknowledged report.");
+
+            var rejectedEvent = new UsbEvent("A", "A", 22, 3, rStart, "attach", "allow", "ok", 1);
+            reopenedRetry.Enqueue(rejectedEvent);
+            var badCredential = await reopenedRetry.DrainAsync(Program.Sender(rClient, "Bearer wrong"));
+            Require(badCredential == new DrainReport(0, 1, SendOutcome.Rejected),
+                "Bad credential did not retain the queued report.");
+            var afterBadCredential = new AgentQueue(retryDir, "A");
+            Require(afterBadCredential.Pending().Length == 1 && afterBadCredential.Pending()[0] == rejectedEvent,
+                "Rejected report was not preserved across reopen.");
+            var foreignCredential = await afterBadCredential.DrainAsync(Program.Sender(rClient, rb));
+            Require(foreignCredential == new DrainReport(0, 1, SendOutcome.Rejected),
+                "Foreign credential did not retain the queued report.");
+
+            var conflictEvent = new UsbEvent("A", "A", 23, 4, rStart, "attach", "allow", "ok", 1);
+            afterBadCredential.Enqueue(conflictEvent);
+            await Expect(NoContent, HttpMethod.Post, LabApi.Events("A"), ra,
+                JsonSerializer.Serialize(conflictEvent with { Decision = "deny", Audit = "failed" }, Program.WebJson), rClient);
+            var conflictDrain = await afterBadCredential.DrainAsync(Program.Sender(rClient, ra));
+            Require(conflictDrain == new DrainReport(1, 1, SendOutcome.Rejected),
+                "Conflict did not stop the drain and retain the conflicting report.");
+            var conflictQueue = new AgentQueue(retryDir, "A");
+            Require(conflictQueue.Pending().Length == 1 && conflictQueue.Pending()[0] == conflictEvent,
+                "Conflicting report was not preserved across reopen.");
+            var errorDrain = await conflictQueue.DrainAsync(
+                _ => throw new HttpRequestException("simulated transport failure"));
+            Require(errorDrain == new DrainReport(0, 1, SendOutcome.Failed),
+                "Transport failure did not retain the conflicting report.");
+            var afterError = new AgentQueue(retryDir, "A");
+            Require(afterError.Pending().Length == 1 && afterError.Pending()[0] == conflictEvent,
+                "Transport failure did not retain the conflicting report on disk.");
+            await RequireThrowsAsync(() => conflictQueue.DrainAsync(
+                    _ => throw new InvalidOperationException("unexpected drain failure")),
+                "Unexpected drain failure was swallowed.");
+            var afterUnexpected = new AgentQueue(retryDir, "A");
+            Require(afterUnexpected.Pending().Length == 1 && afterUnexpected.Pending()[0] == conflictEvent,
+                "Unexpected failure did not retain the conflicting report on disk.");
+
+            var revokedEvent = new UsbEvent("B", "B", 24, 2, rStart, "attach", "deny", "failed", 1);
+            var revokedQueue = new AgentQueue(retryDir, "B");
+            revokedQueue.Enqueue(revokedEvent);
+            string beforeRevoke = await Program.FleetSnapshot(rClient);
+            rApi.Revoke("B");
+            var revokedDrain = await revokedQueue.DrainAsync(Program.Sender(rClient, rb));
+            Require(revokedDrain == new DrainReport(0, 1, SendOutcome.Rejected),
+                "Revoked credential did not retain the queued report.");
+            var revokedReopened = new AgentQueue(retryDir, "B");
+            Require(revokedReopened.Pending().Length == 1 && revokedReopened.Pending()[0] == revokedEvent,
+                "Revoked report was not preserved across reopen.");
+            Require(beforeRevoke == await Program.FleetSnapshot(rClient),
+                "A rejected queue drain changed fleet state.");
+            Pass();
+
+            stage = "invalid queue records fail closed without uploading";
+            string corruptDir = TempDirectory();
+            DateTime fixedTime = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var validRecord = new UsbEvent("A", "A", 31, 1, fixedTime, "attach", "allow", "ok", 1);
+            var validQueue = new AgentQueue(corruptDir, "A");
+            validQueue.Enqueue(validRecord);
+            Require(validQueue.Enqueue(validRecord) == validRecord && validQueue.Pending().Length == 1,
+                "Re-enqueueing an identical report changed the queue.");
+            var conflictingRecord = new UsbEvent("A", "A", 31, 1, fixedTime, "detach", "none", "ok", 1);
+            RequireThrows(() => validQueue.Enqueue(conflictingRecord),
+                "A conflicting payload replaced an existing queue record.");
+            string validPath = Path.Combine(corruptDir, "A-1.json");
+            Require(File.ReadAllBytes(validPath).SequenceEqual(
+                    JsonSerializer.SerializeToUtf8Bytes(validRecord, Program.WebJson)),
+                "Published queue record is not the canonical payload.");
+            File.WriteAllText(Path.Combine(corruptDir, "A-1.json.tmp"), "unfinished");
+            Require(validQueue.Pending().Length == 1, "An unfinished temp file was treated as queued.");
+
+            const string payload = """{"machine":"A","usb":"A","session":7,"eventId":2,"occurredUtc":"2030-01-01T00:00:00Z","kind":"attach","decision":"allow","audit":"ok","policyVersion":1}""";
+            foreach (var (name, content) in new[]
+            {
+                ("A-2.json", "{"),
+                ("A-2.json", payload[..^1] + ",\"path\":\"fake\"}"),
+                ("A-2.json", payload.Replace("\"policyVersion\":1", "\"policyVersion\":1,\"policyVersion\":1")),
+                ("A-3.json", payload),
+                ("A-4.json", payload.Replace("\"machine\":\"A\"", "\"machine\":\"B\"")),
+                ("A-0.json", payload.Replace("\"eventId\":2", "\"eventId\":0")),
+                ("notes.txt", payload)
+            })
+            {
+                string caseDir = TempDirectory();
+                string casePath = Path.Combine(caseDir, name);
+                File.WriteAllText(casePath, content);
+                var badQueue = new AgentQueue(caseDir, "A");
+                RequireThrows(() => badQueue.Pending(), $"Corrupt queue record {name} was accepted.");
+                int uploads = 0;
+                await RequireThrowsAsync(() => badQueue.DrainAsync(_ =>
+                {
+                    uploads++;
+                    return Task.FromResult(SendOutcome.Acknowledged);
+                }), $"Corrupt queue record {name} was uploaded.");
+                Require(uploads == 0 && File.ReadAllText(casePath) == content,
+                    $"Corrupt queue record {name} was modified or uploaded.");
+            }
+
+            string mixedDir = TempDirectory();
+            new AgentQueue(mixedDir, "A").Enqueue(validRecord);
+            File.WriteAllText(Path.Combine(mixedDir, "A-2.json"), "{");
+            int mixedUploads = 0;
+            await RequireThrowsAsync(() => new AgentQueue(mixedDir, "A").DrainAsync(_ =>
+            {
+                mixedUploads++;
+                return Task.FromResult(SendOutcome.Acknowledged);
+            }), "Drain uploaded while a corrupt record was present.");
+            Require(mixedUploads == 0 && File.Exists(Path.Combine(mixedDir, "A-1.json"))
+                    && File.Exists(Path.Combine(mixedDir, "A-2.json")),
+                "Corrupt queue state was not preserved.");
+            Pass();
             return 0;
         }
         catch (CheckFailure ex)
@@ -239,13 +486,34 @@ internal static class Checks
             Console.Error.WriteLine($"FAIL {stage}: unexpected {ex.GetType().Name}");
             return 1;
         }
+        finally
+        {
+            foreach (string path in tempDirectories)
+            {
+                try
+                {
+                    if (Directory.Exists(path))
+                        Directory.Delete(path, recursive: true);
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
 
         void Pass() => Console.WriteLine($"PASS {stage}");
 
-        async Task Expect(HttpStatusCode expected, HttpMethod method, string path,
-            string? authorization = null, string? json = null)
+        string TempDirectory()
         {
-            using var response = await Program.Send(client, method, path, authorization, json);
+            string path = Path.Combine(Path.GetTempPath(), "central-lab-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(path);
+            tempDirectories.Add(path);
+            return path;
+        }
+
+        async Task Expect(HttpStatusCode expected, HttpMethod method, string path,
+            string? authorization = null, string? json = null, HttpClient? on = null)
+        {
+            using var response = await Program.Send(on ?? client, method, path, authorization, json);
             Require(response.StatusCode == expected,
                 $"{method} {path}: expected {(int)expected}, got {(int)response.StatusCode}.");
         }
@@ -274,6 +542,32 @@ internal static class Checks
     {
         if (!condition)
             throw new CheckFailure(message);
+    }
+
+    private static void RequireThrows(Action action, string message)
+    {
+        try
+        {
+            action();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+        throw new CheckFailure(message);
+    }
+
+    private static async Task RequireThrowsAsync(Func<Task> action, string message)
+    {
+        try
+        {
+            await action();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+        throw new CheckFailure(message);
     }
 
     private sealed class CheckFailure(string message) : Exception(message) { }
