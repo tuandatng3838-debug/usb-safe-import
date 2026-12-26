@@ -12,6 +12,12 @@ internal static class Program
             return await Checks.Run();
         if (args is ["--restart-child"])
             return await RestartChecks.RunChildAsync();
+        if (args is ["--local-test"])
+            return await LocalRun.Run(interactive: false);
+        if (args is ["--local"])
+            return await LocalRun.Run(interactive: true);
+        if (args is ["--local-agent", var machine] && machine is "A" or "B")
+            return await LocalRun.RunAgentAsync(machine);
         return await RestartChecks.RunDemoAsync();
     }
 

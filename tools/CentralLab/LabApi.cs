@@ -59,6 +59,7 @@ internal sealed class LabApi : HttpMessageHandler
     internal static string Heartbeat(string machine) => $"/v1/machines/{machine}/heartbeat";
     internal static string Events(string machine) => $"/v1/machines/{machine}/events";
     internal void Advance(int seconds) => UtcNow = UtcNow.AddSeconds(seconds);
+    internal void SetTime(DateTime utc) => UtcNow = ValidateClock(utc);
 
     internal void Revoke(string machine)
     {

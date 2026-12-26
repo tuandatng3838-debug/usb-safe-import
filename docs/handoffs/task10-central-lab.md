@@ -108,3 +108,39 @@ Gửi lại cùng mã với dữ liệu khác: HTTP 409, hàng đợi giữ 1 b�
 ### Tiếp theo cho Dot
 
 Thông báo Tuấn Đạt kết quả tích hợp Q2 và chờ chỉ thị cho mốc kế tiếp. Giai đoạn 4 và Task 10 vẫn mở. Hai máy thật, mất mạng, mất điện, USB và audit tại nguồn, nhập cục bộ, HTTPS, mạng và chính sách vẫn chờ. E02–E04 tiếp tục hoãn. Task 7–9 nằm ngoài Q2.
+
+## Q3 · Agent và Dashboard qua HTTP loopback
+
+**Q3 đạt 3/3 bước nghiệm thu localhost theo ủy quyền của Tuấn Đạt.** Sol đã chạy và đối chiếu trên cùng máy, với USB và audit giả lập. Dot chuyển kết quả cho Tuấn Đạt duyệt. Commit, merge và push chờ phê duyệt riêng. Worktree `D:\ai_located\sol-task10\q3-localhost`, detached từ `145a4cc656882b6a79ef94912434afeee24b9210`.
+
+### Kiểm tra trên máy lab
+
+Chạy PowerShell 7 ở gốc worktree. Biến đầu xử lý MSB4242 do thiếu manifest workload trên máy lab trong phiên hiện tại.
+
+```powershell
+$env:MSBuildEnableWorkloadResolver = 'false'
+dotnet run --project tools/CentralLab -c Release -- --local-test
+dotnet run --project tools/CentralLab -c Release --no-build -- --local
+```
+
+1. Lệnh đầu in hai PID khác nhau và 7 PASS, mã thoát 0. Kiểm tra sai danh tính, quyền viewer, thu hồi và restart. Khi API dừng, A còn một sự kiện trong hàng đợi. Mở lại cùng SQLite, B nhận 401. A gửi bù và lặp lại cùng sự kiện, lịch sử chỉ có một lần rút #2. Đồng hồ API trong test được cộng 90 giây.
+2. Mở URL 127.0.0.1 lệnh thứ hai in ra. Đăng nhập viewer với mật khẩu mẫu q3. A/B online, phiên 7/8, v1 applied và v2 pending. Đối chiếu tên máy, phiên, thời điểm, quyết định và audit với console. Tải lại sau 30 giây để kiểm tra lần liên hệ mới.
+3. Enter lần đầu rồi tải lại. A đã rút USB, B còn lịch sử gắn. Sau 90 giây B offline, giữ lần liên hệ cuối, A online. Enter lần hai để dừng và dọn dữ liệu. Khi chạy lại, đối chiếu với bảng dưới đây.
+
+### Kết quả nghiệm thu được ủy quyền · 26/12/2026
+
+| Bước | Quan sát trong lần chạy nghiệm thu | Kết quả |
+| --- | --- | --- |
+| 1. Kiểm tra HTTP | `--local-test` cấp PID A 4248 và B 17132, in 7 PASS và thoát 0. Từ chối sai danh tính và quyền, giữ sự kiện lúc mất API, mở lại SQLite, từ chối B đã thu hồi, gửi bù và gửi trùng có đúng một lần rút. Riêng bài tự động dùng độ lệch +90 giây. | Đạt |
+| 2. Xem trạng thái | `--local` chạy API PID 19640 trên 127.0.0.1 cổng 61159 và hai Agent PID 32040, 9664. Chrome headless qua Playwright đăng nhập viewer tại `/dashboard`, HTTP 200. A phiên 7 v1 applied, allow và audit ok. B phiên 8 v2 pending, deny và audit failed. Cả hai online, liên hệ tăng từ 16:17:02Z lên 16:17:32Z. | Đạt |
+| 3. Rút A, theo dõi B và dừng | Sau Enter, DOM có đúng một detach A #2 lúc 16:17:57Z, phiên 7, A hết USB. B giữ một attach và lần liên hệ 16:17:32Z. Dùng giờ thực, B online lúc 16:18:59Z (+87 giây) và offline lúc 16:19:03Z (+91 giây). A online với nhịp mới 16:19:02Z. Enter lần hai thoát 0. Đã đóng Chrome kiểm thử, kiểm tra các PID lab đã thoát và cổng đã đóng. | Đạt |
+
+Sol đối chiếu với HEAD và danh sách tệp bên dưới. Hai lệnh dùng biến môi trường riêng trong tiến trình cho workload resolver và NuGetAudit như lượt kiểm tra kỹ thuật. Đã kiểm tra liên kết Q3 trong `docs/WORK-TREE.md`. Phạm vi nghiệm thu là hai tiến trình Agent giả trên một máy. Task 10 và giai đoạn 4 còn chờ hai máy thật.
+
+### Bằng chứng kỹ thuật
+
+- Q1/Q2 dùng handler mô phỏng. Lệnh `--test` đạt 16 PASS, demo Q2 thoát 0. Q3 dùng Kestrel và hai tiến trình Agent con, Dashboard đọc qua HTTP. [Hợp đồng v1, thời hạn lưu và cách dừng](../../tools/CentralLab/README.md).
+- Chrome headless qua Playwright nhận 200. Liên hệ A/B từ 16:08:39Z lên 16:09:09Z. Sau khi rút A lúc 16:09:20Z, DOM có hai sự kiện A và một B. Lúc 16:10:39Z A online, B offline với lần cuối 16:09:09Z. Dừng bằng Enter, mã 0. Test tự động sau khi bổ sung gửi trùng đạt 7 PASS.
+- Build Release 0 lỗi, 0 cảnh báo. `pwsh -NoProfile -File tools/Run.ps1 verify` chạy mới 268/268, lần sau dùng cache 268 PASS. NuGetAudit=false chỉ trong tiến trình kiểm tra. Log ngoài Git ở thư mục cha gồm q3-verify.log, q3-reg.log, q3-simulation.log.
+- Tệp dưới tools/CentralLab gồm CentralLab.csproj, LabApi.cs, Program.cs, README.md, LocalAgent.cs, LocalChecks.cs, LocalHost.cs, LocalRun.cs. Cập nhật docs/WORK-TREE.md và biên bản này. Với Flash trên Windows, dùng UTF-8, đối chiếu diff ngay cả khi Aider thoát 0, giới hạn đầu ra theo ticket và kiểm tra định dạng tên thư mục tạm do .NET cấp.
+- Task 10 và giai đoạn 4 còn mở. Hai máy vật lý, USB và audit thật, mất mạng thật, nhập cục bộ và LAN/Tailscale chờ chỉ thị. E02–E04 tạm hoãn. Task 7–9 ngoài phạm vi.
