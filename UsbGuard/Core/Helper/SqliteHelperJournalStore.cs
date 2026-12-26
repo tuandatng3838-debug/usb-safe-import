@@ -111,6 +111,31 @@ internal sealed class SqliteHelperJournalStore : IHelperJournalStore, IDisposabl
         }
     }
 
+    public IReadOnlyList<HelperJournalEntry> ListEntries()
+    {
+        lock (this)
+        {
+            try
+            {
+                using var command = db.CreateCommand();
+                command.CommandText = "SELECT transaction_id FROM helper_journal ORDER BY rowid DESC";
+                var ids = new List<Guid>();
+                using (var rows = command.ExecuteReader())
+                    while (rows.Read())
+                    {
+                        if (!Guid.TryParseExact(rows.GetString(0), "D", out Guid id) || id == Guid.Empty)
+                            throw new IOException("Invalid helper journal transaction ID.");
+                        ids.Add(id);
+                    }
+                return ids.Select(id => Load(id) ?? throw new IOException("Missing helper journal entry.")).ToArray();
+            }
+            catch (SqliteException error)
+            {
+                throw new IOException("The helper journal could not be listed.", error);
+            }
+        }
+    }
+
     public void Save(HelperJournalEntry entry)
     {
         Validate(entry, entry.Id);

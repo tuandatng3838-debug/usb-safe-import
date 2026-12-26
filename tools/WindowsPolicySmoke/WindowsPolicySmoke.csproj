@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.assert" Version="2.9.2" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <Compile Include="../../UsbGuard/Core/Helper/HelperAuthorization.cs" Link="Core/HelperAuthorization.cs" />
+    <Compile Include="../../UsbGuard/Core/Helper/HelperTransactions.cs" Link="Core/HelperTransactions.cs" />
+    <Compile Include="../../UsbGuard/Core/Helper/SqliteHelperJournalStore.cs" Link="Core/SqliteHelperJournalStore.cs" />
+    <Compile Include="../../UsbGuard.Helper/StorageTarget.cs" Link="Helper/StorageTarget.cs" />
+    <Compile Include="../../UsbGuard.Helper/RegistryTransaction.cs" Link="Helper/RegistryTransaction.cs" />
+    <Compile Include="../../UsbGuard.Helper/WindowsDevicePolicyBackend.cs" Link="Helper/WindowsDevicePolicyBackend.cs" />
+  </ItemGroup>
+</Project>

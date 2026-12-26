@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../UsbGuard/Core/Helper/HelperAuthorization.cs" Link="Core/HelperAuthorization.cs" />
+    <Compile Include="../../UsbGuard/Core/Helper/HelperTransactions.cs" Link="Core/HelperTransactions.cs" />
+    <Compile Include="../../UsbGuard/Core/Helper/SqliteHelperJournalStore.cs" Link="Core/SqliteHelperJournalStore.cs" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+  </ItemGroup>
+</Project>

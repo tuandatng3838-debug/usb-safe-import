@@ -44,5 +44,7 @@
     <Compile Include="../UsbGuard/Core/Helper/HelperAuthorization.cs" Link="Core/Helper/HelperAuthorization.cs" />
     <Compile Include="../UsbGuard/Core/Helper/HelperTransactions.cs" Link="Core/Helper/HelperTransactions.cs" />
     <Compile Include="../UsbGuard/Core/Helper/SqliteHelperJournalStore.cs" Link="Core/Helper/SqliteHelperJournalStore.cs" />
+    <Compile Include="../UsbGuard/Core/Helper/HelperIpc.cs" Link="Core/Helper/HelperIpc.cs" />
+    <Compile Include="../UsbGuard.Helper/StorageTarget.cs" Link="Helper/StorageTarget.cs" />
   </ItemGroup>
 </Project>

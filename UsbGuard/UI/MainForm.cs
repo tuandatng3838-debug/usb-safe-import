@@ -97,7 +97,7 @@ public partial class MainForm : Form
             Padding = new Padding(10, 5, 10, 5)
         };
 
-        var policyStatus = new Label { Text = "Chính sách Windows do quản trị viên thiết lập ngoài ứng dụng.", AutoSize = true };
+        var policyStatus = new Label { Text = "Chính sách Windows yêu cầu Helper đã được quản trị viên cài đặt.", AutoSize = true };
 
         var cmbAuth = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 420 };
         cmbAuth.Items.AddRange(new object[] { "Tắt xác thực", "Windows Hello (vân tay), dự phòng mật khẩu", "Chỉ mật khẩu" });

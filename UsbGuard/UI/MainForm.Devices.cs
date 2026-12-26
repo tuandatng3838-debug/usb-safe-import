@@ -1,4 +1,5 @@
 using UsbGuard.Core;
+using UsbGuard.Core.Helper;
 
 namespace UsbGuard.UI;
 
@@ -12,6 +13,7 @@ public partial class MainForm
     readonly Button _remember = new() { Text = "Ghi nhớ ổ USB này", AutoSize = true };
     readonly Button _forget = new() { Text = "Bỏ ghi nhớ", AutoSize = true };
     readonly Button _rescan = new() { Text = "Dò lại", AutoSize = true };
+    readonly Button _windowsPolicy = new() { Text = "Chính sách Windows…", AutoSize = true };
     readonly Label _deviceHint = new() { AutoSize = true, Dock = DockStyle.Fill };
     readonly TextBox _pnpInstance = new() { ReadOnly = true, Dock = DockStyle.Fill, AccessibleName = "Mã thiết bị PnP" };
     readonly DeviceTrustStore _deviceTrust;
@@ -48,6 +50,7 @@ public partial class MainForm
         _remember.Click += async (_, _) => await SafeAsync(() => ChangeApprovalAsync(ApprovalChange.Remember));
         _forget.Click += async (_, _) => await SafeAsync(() => ChangeApprovalAsync(ApprovalChange.Forget));
         _rescan.Click += async (_, _) => await RefreshDevicesAsync();
+        _windowsPolicy.Click += async (_, _) => await SafeAsync(OpenWindowsPolicyAsync);
         _refreshTimer.Tick += async (_, _) =>
         {
             _refreshTimer.Stop();
@@ -55,7 +58,7 @@ public partial class MainForm
         };
 
         var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
-        buttons.Controls.AddRange([_allowOnce, _remember, _forget, _rescan]);
+        buttons.Controls.AddRange([_allowOnce, _remember, _forget, _rescan, _windowsPolicy]);
         var content = new TableLayoutPanel
         {
             Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 4, Padding = new Padding(8)
@@ -72,6 +75,22 @@ public partial class MainForm
         tab.Controls.Add(content);
         UpdateDeviceControls();
         return tab;
+    }
+
+    async Task OpenWindowsPolicyAsync()
+    {
+        _windowsPolicy.Enabled = false;
+        try
+        {
+            string message = await HelperLauncher.LaunchAsync(SelectedAttachment?.PnpInstanceId);
+            _deviceHint.Text = message;
+            Log(message);
+        }
+        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode == 1223)
+        {
+            Log("Đã hủy nâng quyền Windows.");
+        }
+        finally { _windowsPolicy.Enabled = true; }
     }
 
     async Task StartMonitoringAsync()
