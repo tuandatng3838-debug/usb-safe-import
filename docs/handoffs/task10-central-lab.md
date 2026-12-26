@@ -111,7 +111,22 @@ Thông báo Tuấn Đạt kết quả tích hợp Q2 và chờ chỉ thị cho m
 
 ## Q3 · Agent và Dashboard qua HTTP loopback
 
-**Q3 đạt 3/3 bước nghiệm thu localhost theo ủy quyền của Tuấn Đạt.** Sol đã chạy và đối chiếu trên cùng máy, với USB và audit giả lập. Dot chuyển kết quả cho Tuấn Đạt duyệt. Commit, merge và push chờ phê duyệt riêng. Worktree `D:\ai_located\sol-task10\q3-localhost`, detached từ `145a4cc656882b6a79ef94912434afeee24b9210`.
+**Tuấn Đạt đã duyệt Q3 và cho phép commit, tích hợp và push lên GitHub.** Sol đã nghiệm thu theo ủy quyền, đạt 3/3 bước trên localhost với hai Agent giả. Các bước dưới đây dùng để tái hiện kết quả.
+
+### Bàn giao Q3 cho Dot
+
+[Nhánh tích hợp](https://github.com/tuandatng3838-debug/usb-safe-import/tree/integration/usb-safe-import-fat32) đã fast-forward từ `145a4cc656882b6a79ef94912434afeee24b9210` tới [commit Q3 đã kiểm tra](https://github.com/tuandatng3838-debug/usb-safe-import/commit/0ac79c6423c8a13a0d1b2baeb725482850bb9631). Sol kiểm tra trực tiếp tại `D:\ai_located\sol-task10\prior-github`. Worktree `q3-localhost` giữ mã ở commit Q3 dạng detached. Commit kế tiếp chỉ cập nhật biên bản này. Dot dùng đầu nhánh tích hợp để lấy cả mã và kết quả.
+
+| Kiểm tra sau tích hợp trên Windows, PowerShell 7 và .NET 8 | Kết quả |
+| --- | --- |
+| `pwsh -NoProfile -File tools/Run.ps1 full` | Mã 0. Build Release 0 lỗi, 0 cảnh báo. Chạy mới 268/268, 0 bỏ qua. |
+| `pwsh -NoProfile -File tools/Run.ps1 verify` | Mã 0. Build Release 0 lỗi, 0 cảnh báo. Dùng cache 268 PASS từ lượt full. |
+| CentralLab Release `--test` và demo mặc định `--no-build` | 16 PASS Q1/Q2. Cả hai lệnh trả mã 0. |
+| CentralLab Release `--no-build -- --local-test` | 7 PASS, mã 0. PID A 35072 và B 17288. Kiểm tra quyền, hàng đợi khi mất API, thu hồi qua restart SQLite và gửi lại cùng sự kiện. |
+
+Hai lượt trước và sau tích hợp đều đạt 268/268, 16 PASS và 7 PASS. Môi trường kiểm tra đặt tạm `MSBuildEnableWorkloadResolver=false` và `NuGetAudit=false`. Log ngoài Git ở thư mục cha gồm `q3-before-merge.log`, `q3-integrated-full.log`, `q3-integrated-verify.log` và `q3-integrated-demo.log`. Bằng chứng Chrome và nhịp thực 30/90 giây bên dưới thuộc lượt nghiệm thu trước tích hợp trên cùng mã nguồn.
+
+**Việc tiếp theo của Dot** là ghi nhận Q3 localhost đã duyệt. Task 10 và giai đoạn 4 vẫn mở cho nghiệm thu hai máy thật. Chờ chỉ thị của Tuấn Đạt trước khi triển khai LAN hoặc Tailscale.
 
 ### Kiểm tra trên máy lab
 
