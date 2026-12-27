@@ -13,12 +13,32 @@ internal sealed record StoredMachine(string Machine, bool EnrollmentConsumed, bo
 
 internal sealed class LabStore : IDisposable
 {
-    private const int SchemaVersion = 1;
+    // Keep the synthetic identities and the observation-only schema in separate databases.
+    private const int DemoSchema = 1;
+    private const int MonitorSchema = 2;
+    private const int MigratedMonitorSchema = 3;
+    private static readonly (string Name, string Type, int Key)[] MachineColumns =
+    [
+        ("machine", "TEXT", 1), ("enrollment_consumed", "INTEGER", 0), ("revoked", "INTEGER", 0),
+        ("credential_digest", "BLOB", 0), ("last_contact_utc", "TEXT", 0),
+        ("policy_state", "TEXT", 0), ("policy_version", "INTEGER", 0)
+    ];
+    private static readonly (string Name, string Type, int Key)[] EventColumns =
+    [
+        ("machine", "TEXT", 1), ("event_id", "INTEGER", 2), ("usb", "TEXT", 0),
+        ("session_no", "INTEGER", 0), ("occurred_utc", "TEXT", 0), ("kind", "TEXT", 0),
+        ("decision", "TEXT", 0), ("audit", "TEXT", 0), ("policy_version", "INTEGER", 0)
+    ];
+    private static readonly (string Name, string Type, int Key)[] EnrollmentWindowColumns =
+    [
+        ("machine", "TEXT", 1), ("token_digest", "BLOB", 0), ("issued_utc", "TEXT", 0),
+        ("expires_utc", "TEXT", 0)
+    ];
     private readonly SqliteConnection connection;
 
     private LabStore(SqliteConnection connection) => this.connection = connection;
 
-    internal static LabStore Create(string databasePath)
+    internal static LabStore Create(string databasePath, bool monitor = false)
     {
         string path = Path.GetFullPath(databasePath);
         if (File.Exists(path) || Directory.Exists(path))
@@ -36,7 +56,7 @@ internal sealed class LabStore : IDisposable
             using (var schema = connection.CreateCommand())
             {
                 schema.Transaction = transaction;
-                schema.CommandText = """
+                schema.CommandText = $"""
                     CREATE TABLE machines (
                         machine TEXT NOT NULL PRIMARY KEY CHECK (machine IN ('A', 'B')),
                         enrollment_consumed INTEGER NOT NULL CHECK (enrollment_consumed IN (0, 1)),
@@ -49,7 +69,7 @@ internal sealed class LabStore : IDisposable
                         policy_version INTEGER,
                         CHECK (
                             (last_contact_utc IS NULL AND policy_state IS NULL AND policy_version IS NULL) OR
-                            (last_contact_utc IS NOT NULL AND policy_state IN ('applied', 'pending') AND
+                            (last_contact_utc IS NOT NULL AND policy_state IN ({(monitor ? "'monitor'" : "'applied', 'pending'")}) AND
                              policy_version IN (1, 2))),
                         CHECK (
                             (enrollment_consumed = 0 AND revoked = 0 AND credential_digest IS NULL) OR
@@ -69,18 +89,18 @@ internal sealed class LabStore : IDisposable
                         PRIMARY KEY (machine, event_id),
                         FOREIGN KEY (machine) REFERENCES machines (machine),
                         CHECK (
-                            (kind = 'attach' AND decision IN ('allow', 'deny')) OR
+                            (kind = 'attach' AND decision IN ({(monitor ? "'observe'" : "'allow', 'deny'")})) OR
                             (kind = 'detach' AND decision = 'none'))
                     ) STRICT;
                     INSERT INTO machines (machine, enrollment_consumed, revoked, credential_digest)
                         VALUES ('A', 0, 0, NULL), ('B', 0, 0, NULL);
-                    PRAGMA user_version = 1;
+                    PRAGMA user_version = {(monitor ? MonitorSchema : DemoSchema)};
                     """;
                 schema.ExecuteNonQuery();
             }
             transaction.Commit();
             var store = new LabStore(connection);
-            store.ValidateSchema();
+            store.ValidateSchema(monitor);
             return store;
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or
@@ -91,7 +111,7 @@ internal sealed class LabStore : IDisposable
         }
     }
 
-    internal static LabStore Open(string databasePath)
+    internal static LabStore Open(string databasePath, bool monitor = false)
     {
         string path = Path.GetFullPath(databasePath);
         if (!File.Exists(path))
@@ -104,7 +124,7 @@ internal sealed class LabStore : IDisposable
         {
             connection = OpenConnection(path, SqliteOpenMode.ReadWrite);
             var store = new LabStore(connection);
-            store.ValidateSchema();
+            store.ValidateSchema(monitor);
             return store;
         }
         catch (Exception ex) when (ex is SqliteException or IOException or UnauthorizedAccessException or
@@ -115,11 +135,89 @@ internal sealed class LabStore : IDisposable
         }
     }
 
-    internal StoredMachine[] ReadMachines()
+    internal static LabStore MigrateMonitorCopy(LabStore source, string destinationPath)
+    {
+        string destination = Path.GetFullPath(destinationPath);
+        if (File.Exists(destination) || Directory.Exists(destination))
+            throw new InvalidOperationException("Migration destination already exists.");
+        string sourcePath = Path.GetFullPath(source.connection.DataSource);
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+        if (string.Equals(sourcePath, destination, comparison))
+            throw new InvalidOperationException("Migration destination must differ from the source.");
+        source.ValidateMonitorMigrationSource();
+        // Reserve the destination atomically so a concurrent writer cannot be overwritten.
+        using (File.Open(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None)) { }
+
+        SqliteConnection? created = null;
+        try
+        {
+            created = OpenConnection(destination, SqliteOpenMode.ReadWrite);
+            source.connection.BackupDatabase(created);
+            var store = new LabStore(created);
+            store.UpgradeMonitorCopy();
+            created = null;
+            return store;
+        }
+        catch
+        {
+            created?.Dispose();
+            throw;
+        }
+    }
+
+    private void UpgradeMonitorCopy()
+    {
+        int version = ReadVersion();
+        if (version == MigratedMonitorSchema)
+        {
+            ValidateMigratedSchema(null);
+            return;
+        }
+        if (version != MonitorSchema)
+            throw new InvalidOperationException("Only Q4 monitor version 2 can be migrated.");
+        ValidateSchema(monitor: true);
+        ReadMachines();
+
+        using (var transaction = connection.BeginTransaction())
+        {
+            using (var ddl = connection.CreateCommand())
+            {
+                ddl.Transaction = transaction;
+                ddl.CommandText = """
+                    CREATE TABLE enrollment_windows (
+                        machine TEXT NOT NULL PRIMARY KEY CHECK (machine IN ('A', 'B')),
+                        token_digest BLOB NOT NULL CHECK (typeof(token_digest) = 'blob' AND length(token_digest) = 32),
+                        issued_utc TEXT NOT NULL CHECK (length(issued_utc) = 20),
+                        expires_utc TEXT NOT NULL CHECK (length(expires_utc) = 20),
+                        CHECK (expires_utc >= issued_utc),
+                        FOREIGN KEY (machine) REFERENCES machines (machine)
+                    ) STRICT;
+                    PRAGMA user_version = 3;
+                    """;
+                ddl.ExecuteNonQuery();
+            }
+            ValidateMigratedSchema(transaction);
+            transaction.Commit();
+        }
+        ValidateMigratedSchema(null);
+    }
+
+    internal LabStore ValidateMigratedFixture()
+    {
+        ValidateMigratedSchema(null);
+        return this;
+    }
+
+    internal StoredMachine[] ReadMachines() => ReadMachines(null);
+
+    private StoredMachine[] ReadMachines(SqliteTransaction? transaction)
     {
         try
         {
             using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = """
                 SELECT machine, enrollment_consumed, revoked, credential_digest,
                        last_contact_utc, policy_state, policy_version
@@ -141,7 +239,7 @@ internal sealed class LabStore : IDisposable
                     : revoked ? digest is null : digest is { Length: 32 };
                 bool policyValid = contact is null
                     ? state is null && version is null
-                    : (state is "applied" or "pending") && (version is 1 or 2);
+                    : (state is "applied" or "pending" or "monitor") && (version is 1 or 2);
                 if (machine is not ("A" or "B") || !credentialValid || !policyValid)
                     throw new InvalidOperationException();
                 machines.Add(new(machine, consumed, revoked, digest, contact, state, version));
@@ -157,11 +255,14 @@ internal sealed class LabStore : IDisposable
         }
     }
 
-    internal UsbEvent[] ReadEvents()
+    internal UsbEvent[] ReadEvents() => ReadEvents(null);
+
+    private UsbEvent[] ReadEvents(SqliteTransaction? transaction)
     {
         try
         {
             using var command = connection.CreateCommand();
+            command.Transaction = transaction;
             command.CommandText = """
                 SELECT machine, event_id, usb, session_no, occurred_utc,
                        kind, decision, audit, policy_version
@@ -283,33 +384,78 @@ internal sealed class LabStore : IDisposable
 
     public void Dispose() => connection.Dispose();
 
-    private void ValidateSchema()
+    private void ValidateSchema(bool monitor)
     {
-        using (var version = connection.CreateCommand())
-        {
-            version.CommandText = "PRAGMA user_version;";
-            if (Convert.ToInt32(version.ExecuteScalar(), CultureInfo.InvariantCulture) != SchemaVersion)
-                throw new InvalidOperationException("Unsupported lab database version.");
-        }
-        ValidateColumns("machines", [
-            ("machine", "TEXT", 1), ("enrollment_consumed", "INTEGER", 0), ("revoked", "INTEGER", 0),
-            ("credential_digest", "BLOB", 0), ("last_contact_utc", "TEXT", 0),
-            ("policy_state", "TEXT", 0), ("policy_version", "INTEGER", 0)]);
-        ValidateColumns("events", [
-            ("machine", "TEXT", 1), ("event_id", "INTEGER", 2), ("usb", "TEXT", 0),
-            ("session_no", "INTEGER", 0), ("occurred_utc", "TEXT", 0), ("kind", "TEXT", 0),
-            ("decision", "TEXT", 0), ("audit", "TEXT", 0), ("policy_version", "INTEGER", 0)]);
+        ValidateVersion(monitor ? MonitorSchema : DemoSchema, null);
+        ValidateColumns(null, "machines", MachineColumns);
+        ValidateColumns(null, "events", EventColumns);
+        CheckIntegrity(null);
+    }
 
+    private void ValidateMonitorMigrationSource()
+    {
+        ValidateSchema(monitor: true);
+        ReadMachines();
+    }
+
+    private void ValidateMigratedSchema(SqliteTransaction? transaction)
+    {
+        ValidateVersion(MigratedMonitorSchema, transaction);
+        ValidateColumns(transaction, "machines", MachineColumns);
+        ValidateColumns(transaction, "events", EventColumns);
+        ValidateColumns(transaction, "enrollment_windows", EnrollmentWindowColumns);
+        foreach (var machine in ReadMachines(transaction))
+        {
+            if (machine.LastContactUtc is not null &&
+                (machine.PolicyState != "monitor" || machine.PolicyVersion != 1))
+                throw new InvalidOperationException("Migrated fixture has non-monitor policy state.");
+        }
+        var events = ReadEvents(transaction);
+        foreach (var report in events)
+        {
+            if (report.Usb != report.Machine || report.PolicyVersion != 1 ||
+                (report.Kind == "attach" ? report.Decision != "observe" : report.Decision != "none"))
+                throw new InvalidOperationException("Migrated fixture is not observation-only.");
+        }
+        using (var count = connection.CreateCommand())
+        {
+            count.Transaction = transaction;
+            count.CommandText = "SELECT count(*) FROM enrollment_windows;";
+            if ((long)count.ExecuteScalar()! != 0)
+                throw new InvalidOperationException("Migrated enrollment windows must be empty.");
+        }
+        CheckIntegrity(transaction);
+    }
+
+    private int ReadVersion(SqliteTransaction? transaction = null)
+    {
+        using var version = connection.CreateCommand();
+        version.Transaction = transaction;
+        version.CommandText = "PRAGMA user_version;";
+        return Convert.ToInt32(version.ExecuteScalar(), CultureInfo.InvariantCulture);
+    }
+
+    private void ValidateVersion(int expected, SqliteTransaction? transaction)
+    {
+        if (ReadVersion(transaction) != expected)
+            throw new InvalidOperationException("Unsupported lab database version.");
+    }
+
+    private void CheckIntegrity(SqliteTransaction? transaction)
+    {
         using var check = connection.CreateCommand();
+        check.Transaction = transaction;
         check.CommandText = "PRAGMA integrity_check;";
         using var reader = check.ExecuteReader();
         if (!reader.Read() || reader.GetString(0) != "ok" || reader.Read())
             throw new InvalidOperationException("Lab database integrity check failed.");
     }
 
-    private void ValidateColumns(string table, (string Name, string Type, int Key)[] expected)
+    private void ValidateColumns(SqliteTransaction? transaction, string table,
+        (string Name, string Type, int Key)[] expected)
     {
         using var command = connection.CreateCommand();
+        command.Transaction = transaction;
         command.CommandText = $"PRAGMA table_info({table});";
         using var reader = command.ExecuteReader();
         int index = 0;

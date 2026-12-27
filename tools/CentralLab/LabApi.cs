@@ -13,11 +13,14 @@ internal sealed class LabApi : HttpMessageHandler
     internal const string Fleet = "/v1/fleet";
     internal const string TokenA = "synthetic-enrollment-a";
     internal const string TokenB = "synthetic-enrollment-b";
+    internal static readonly byte[] TokenDigestA = DigestToken(TokenA);
+    internal static readonly byte[] TokenDigestB = DigestToken(TokenB);
     internal const string Viewer = "Bearer synthetic-viewer";
     internal const int CadenceSeconds = 30;
     internal const int OfflineSeconds = 3 * CadenceSeconds;
 
     private static readonly DateTime InitialUtcNow = new(2030, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+    internal static readonly HttpRequestOptionsKey<bool> Dashboard = new("central-lab-dashboard");
     private readonly Machine[] machines;
     private LabStore? store;
 
@@ -28,23 +31,28 @@ internal sealed class LabApi : HttpMessageHandler
     internal LabApi(string databasePath, DateTime utcNow)
         : this(databasePath, utcNow, createDatabase: false) { }
 
-    internal LabApi(string databasePath, DateTime utcNow, bool createDatabase)
+    internal LabApi(string databasePath, DateTime utcNow, bool createDatabase, LabTls? tls = null)
         : this(ValidateClock(utcNow),
-            createDatabase ? LabStore.Create(databasePath) : LabStore.Open(databasePath)) { }
+            createDatabase ? LabStore.Create(databasePath, tls is not null) : LabStore.Open(databasePath, tls is not null), tls) { }
 
-    private LabApi(DateTime utcNow, LabStore? store)
+    private readonly bool observing;
+    private readonly LabTls? tls;
+
+    private LabApi(DateTime utcNow, LabStore? store, LabTls? tls = null)
     {
+        observing = tls is not null;
+        this.tls = tls;
         UtcNow = utcNow;
         this.store = store;
         if (store is null)
         {
-            machines = [new("A", TokenA), new("B", TokenB)];
+            machines = [new("A", TokenDigestA), new("B", TokenDigestB)];
             return;
         }
 
         try
         {
-            var loaded = store.ReadMachines().Select(state => new Machine(state)).ToArray();
+            var loaded = store.ReadMachines().Select(state => new Machine(state, tls)).ToArray();
             foreach (var report in store.ReadEvents())
                 loaded.Single(machine => machine.Id == report.Machine).Events.Add(report.EventId, report);
             machines = loaded;
@@ -60,6 +68,7 @@ internal sealed class LabApi : HttpMessageHandler
     internal static string Events(string machine) => $"/v1/machines/{machine}/events";
     internal void Advance(int seconds) => UtcNow = UtcNow.AddSeconds(seconds);
     internal void SetTime(DateTime utc) => UtcNow = ValidateClock(utc);
+    internal FleetRow[] Snapshot() => machines.Select(m => m.Snapshot(UtcNow)).ToArray();
 
     internal void Revoke(string machine)
     {
@@ -89,11 +98,11 @@ internal sealed class LabApi : HttpMessageHandler
                 value is not string token)
                 return Status(HttpStatusCode.BadRequest);
 
-            var machine = machines.FirstOrDefault(m => m.Id == machineId && m.Token == token);
-            if (machine is null)
+            var machine = machines.FirstOrDefault(m => m.Id == machineId && m.MatchesToken(token));
+            if (machine is null || (observing && !tls!.EnrollmentOpen(UtcNow)))
                 return Status(HttpStatusCode.Unauthorized);
 
-            string credential = Guid.NewGuid().ToString("N");
+            string credential = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             byte[] digest = DigestCredential(credential);
             if (store is not null)
             {
@@ -116,15 +125,23 @@ internal sealed class LabApi : HttpMessageHandler
 
         if (request.Method == HttpMethod.Get && path == Fleet)
         {
+            if (observing)
+            {
+                if (agent is not null)
+                    return Status(HttpStatusCode.Forbidden);
+                return request.Options.TryGetValue(Dashboard, out bool dashboard) && dashboard
+                    ? Json(Snapshot())
+                    : Status(HttpStatusCode.Unauthorized);
+            }
             if (authorization != Viewer)
                 return Status(agent is null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden);
-            return Json(machines.Select(m => m.Snapshot(UtcNow)).ToArray());
+            return Json(Snapshot());
         }
 
         var target = machines.FirstOrDefault(m => path == Heartbeat(m.Id) || path == Events(m.Id));
         if (request.Method == HttpMethod.Post && target is not null)
         {
-            if (authorization == Viewer)
+            if (!observing && authorization == Viewer)
                 return Status(HttpStatusCode.Forbidden);
             if (agent is null)
                 return Status(HttpStatusCode.Unauthorized);
@@ -135,7 +152,8 @@ internal sealed class LabApi : HttpMessageHandler
             if (path == Events(target.Id))
             {
                 var report = UsbEvent.Parse(fields, target.Id, UtcNow);
-                if (report is null)
+                if (report is null || (observing && (report.Usb != target.Id || report.PolicyVersion != 1)) ||
+                    (report.Kind == "attach" && (report.Decision == "observe") != observing))
                     return Status(HttpStatusCode.BadRequest);
 
                 if (store is not null)
@@ -167,9 +185,9 @@ internal sealed class LabApi : HttpMessageHandler
                 return Status(HttpStatusCode.NoContent);
             }
             if (fields is not { Count: 2 } || !fields.TryGetValue("policyState", out var stateValue) ||
-                stateValue is not string state || state is not ("applied" or "pending") ||
+                stateValue is not string state || (observing ? state != "monitor" : state is not ("applied" or "pending")) ||
                 !fields.TryGetValue("policyVersion", out var versionValue) ||
-                versionValue is not int version || version is not (1 or 2))
+                versionValue is not int version || (observing ? version != 1 : version is not (1 or 2)))
                 return Status(HttpStatusCode.BadRequest);
 
             if (store is not null)
@@ -209,10 +227,13 @@ internal sealed class LabApi : HttpMessageHandler
     private static byte[] DigestCredential(string credential) =>
         SHA256.HashData(Encoding.UTF8.GetBytes(credential));
 
-    private static string TokenFor(string machine) => machine switch
+    private static byte[] DigestToken(string token) =>
+        SHA256.HashData(Encoding.UTF8.GetBytes(token));
+
+    private static byte[] TokenDigestFor(string machine) => machine switch
     {
-        "A" => TokenA,
-        "B" => TokenB,
+        "A" => TokenDigestA,
+        "B" => TokenDigestB,
         _ => throw new ArgumentException("Unknown machine.", nameof(machine))
     };
 
@@ -269,13 +290,13 @@ internal sealed class LabApi : HttpMessageHandler
 
     private sealed class Machine
     {
-        internal Machine(string id, string token)
+        internal Machine(string id, byte[] tokenDigest)
         {
             Id = id;
-            Token = token;
+            TokenDigest = tokenDigest;
         }
 
-        internal Machine(StoredMachine state)
+        internal Machine(StoredMachine state, LabTls? tls)
         {
             Id = state.Machine;
             EnrollmentConsumed = state.EnrollmentConsumed;
@@ -284,22 +305,31 @@ internal sealed class LabApi : HttpMessageHandler
             LastContactUtc = state.LastContactUtc;
             PolicyState = state.PolicyState;
             PolicyVersion = state.PolicyVersion;
-            Token = state.EnrollmentConsumed ? null : TokenFor(state.Machine);
+            TokenDigest = state.EnrollmentConsumed ? null : tls is null ? TokenDigestFor(state.Machine)
+                : Convert.FromHexString(state.Machine == "A" ? tls.TokenDigestA : tls.TokenDigestB);
         }
 
         internal string Id { get; }
         internal bool EnrollmentConsumed { get; private set; }
         internal bool Revoked { get; private set; }
-        internal string? Token { get; private set; }
+        internal byte[]? TokenDigest { get; private set; }
         internal byte[]? CredentialDigest { get; private set; }
         internal DateTime? LastContactUtc { get; private set; }
         internal string? PolicyState { get; private set; }
         internal int? PolicyVersion { get; private set; }
         internal Dictionary<int, UsbEvent> Events { get; } = new();
 
+        internal bool MatchesToken(string token)
+        {
+            if (TokenDigest is not { } expected)
+                return false;
+            byte[] actual = DigestToken(token);
+            return CryptographicOperations.FixedTimeEquals(expected, actual);
+        }
+
         internal void Consume(byte[] digest)
         {
-            Token = null;
+            TokenDigest = null;
             EnrollmentConsumed = true;
             Revoked = false;
             CredentialDigest = digest;
@@ -369,7 +399,7 @@ internal sealed record UsbEvent(string Machine, string Usb, int Session, int Eve
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var utc) || utc > now ||
             fields.GetValueOrDefault("kind") is not string kind || kind is not ("attach" or "detach") ||
             fields.GetValueOrDefault("decision") is not string decision ||
-            (kind == "attach" ? decision is not ("allow" or "deny") : decision != "none") ||
+            (kind == "attach" ? decision is not ("allow" or "deny" or "observe") : decision != "none") ||
             fields.GetValueOrDefault("audit") is not string audit || audit is not ("ok" or "failed") ||
             fields.GetValueOrDefault("policyVersion") is not int version || version is not (1 or 2))
             return null;

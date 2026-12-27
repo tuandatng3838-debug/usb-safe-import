@@ -23,6 +23,8 @@
 | Quản lý tập trung và Tailscale subnet router (Task 10) | [Roadmap và kiến trúc mục tiêu](Central-Management-Roadmap.md), [kiến trúc hiện có](../ARCHITECTURE.md), [Core/Helper/](../UsbGuard/Core/Helper/), [DevicePolicy.cs](../UsbGuard/Core/DevicePolicy.cs), [DemoAudit.cs](../UsbGuard/Core/DemoAudit.cs) | [Checklist từng giai đoạn](Central-Management-Roadmap.md#3-checklist-nghiệm-thu-từng-giai-đoạn), [Helper/Explorer Lab](Helper-Explorer-Lab.md), [Ma trận](LAB-MATRIX.md), [Bàn giao roadmap](handoffs/central-management-roadmap.md) |
 | Task 10 · Giám sát USB giả lập | [API](../tools/CentralLab/LabApi.cs), [SQLite](../tools/CentralLab/LabStore.cs), [Dashboard](../tools/CentralLab/Program.cs), [hàng đợi](../tools/CentralLab/AgentQueue.cs) | [Hướng dẫn](../tools/CentralLab/README.md), [test](../tools/CentralLab/Checks.cs), [restart Q2](../tools/CentralLab/RestartChecks.cs), [bàn giao](handoffs/task10-central-lab.md) |
 | Task 10 · Q3 localhost | [Điều phối](../tools/CentralLab/LocalRun.cs), [HTTP và Dashboard](../tools/CentralLab/LocalHost.cs), [Agent](../tools/CentralLab/LocalAgent.cs) | [Kiểm thử HTTP](../tools/CentralLab/LocalChecks.cs), [Chạy và dừng](../tools/CentralLab/README.md), [Bàn giao](handoffs/task10-central-lab.md) |
+| Task 10 · Q4 HTTPS | [API](../tools/CentralLab/LabServer.cs), [Agent](../tools/CentralLab/LabAgent.cs), [PnP](../tools/CentralLab/DevicePresence.cs) | [Test](../tools/CentralLab/LabChecks.cs), [Chạy lab](../tools/CentralLab/README.md), [Bằng chứng](handoffs/task10-central-lab.md#q4) |
+| Task 10 · Q5.0 Windows | [Phạm vi P0 và phân quyền](handoffs/task10-q50.md) | [Kết quả kiểm thử](handoffs/task10-q50.md#kết-quả-trên-windows) |
 
 ## Khi tài liệu hoặc mã nằm ở commit khác
 

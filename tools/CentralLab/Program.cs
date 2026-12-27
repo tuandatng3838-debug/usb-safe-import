@@ -6,8 +6,30 @@ internal static class Program
 {
     internal static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
-    private static async Task<int> Main(string[] args)
+    private static Task<int> Main(string[] args) => Dispatch(args);
+
+    internal static async Task<int> Dispatch(string[] args)
     {
+        if (args is ["--q4-test"])
+            return await LabChecks.Run();
+        if (args is ["--q4-probe", var origin, var certificate])
+            return await RunQ4("probe", () =>
+            {
+                if (!Uri.TryCreate(origin, UriKind.Absolute, out Uri? uri))
+                    throw new InvalidOperationException("invalid probe origin.");
+                return LabAgent.Probe(uri, certificate);
+            });
+        if (args is ["--q4-server", var server])
+            return await RunQ4("server", () => LabServer.Run(server));
+        if (args is ["--q4-revoke", var database, var id] && id is "A" or "B")
+            return await RunQ4("revoke", () =>
+            {
+                using var store = LabStore.Open(database, monitor: true);
+                store.Revoke(id);
+                return Task.FromResult(0);
+            });
+        if (args is ["--q4-agent", var config])
+            return await RunQ4("agent", () => LabAgent.Run(config));
         if (args is ["--test"])
             return await Checks.Run();
         if (args is ["--restart-child"])
@@ -20,6 +42,28 @@ internal static class Program
             return await LocalRun.RunAgentAsync(machine);
         return await RestartChecks.RunDemoAsync();
     }
+
+    internal static async Task<int> RunQ4(string operation, Func<Task<int>> action)
+    {
+        try
+        {
+            return await action();
+        }
+        catch (Exception)
+        {
+            Console.Error.WriteLine($"{SafeQ4Operation(operation)} failed");
+            return 1;
+        }
+    }
+
+    private static string SafeQ4Operation(string operation) => operation switch
+    {
+        "server" => "server",
+        "probe" => "probe",
+        "agent" => "agent",
+        "revoke" => "revoke",
+        _ => "q4"
+    };
 
     internal static string Dashboard(string snapshot)
     {

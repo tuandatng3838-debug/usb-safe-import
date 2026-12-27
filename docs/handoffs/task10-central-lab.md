@@ -159,3 +159,22 @@ Sol đối chiếu với HEAD và danh sách tệp bên dưới. Hai lệnh dùn
 - Build Release 0 lỗi, 0 cảnh báo. `pwsh -NoProfile -File tools/Run.ps1 verify` chạy mới 268/268, lần sau dùng cache 268 PASS. NuGetAudit=false chỉ trong tiến trình kiểm tra. Log ngoài Git ở thư mục cha gồm q3-verify.log, q3-reg.log, q3-simulation.log.
 - Tệp dưới tools/CentralLab gồm CentralLab.csproj, LabApi.cs, Program.cs, README.md, LocalAgent.cs, LocalChecks.cs, LocalHost.cs, LocalRun.cs. Cập nhật docs/WORK-TREE.md và biên bản này. Với Flash trên Windows, dùng UTF-8, đối chiếu diff ngay cả khi Aider thoát 0, giới hạn đầu ra theo ticket và kiểm tra định dạng tên thư mục tạm do .NET cấp.
 - Task 10 và giai đoạn 4 còn mở. Hai máy vật lý, USB và audit thật, mất mạng thật, nhập cục bộ và LAN/Tailscale chờ chỉ thị. E02–E04 tạm hoãn. Task 7–9 ngoài phạm vi.
+
+<a id="q4"></a>
+
+## Q4 — HTTPS và hai máy lab
+
+Mục tiêu: thử API giám sát chỉ đọc và Agent trên hai máy Windows dùng mạng lab tách biệt, không áp dụng chính sách từ xa. Bản tóm tắt công khai chỉ giữ kết quả có thể chia sẻ; bằng chứng chi tiết của môi trường thử được lưu riêng.
+
+| Gate | Kết quả và giới hạn |
+| --- | --- |
+| HTTPS và phân quyền | Hai Agent có danh tính riêng; probe TLS hợp lệ, /dashboard không xác thực 401 và viewer 200. Không tắt xác thực TLS. |
+| Heartbeat | Mỗi máy báo trạng thái riêng; sau ngưỡng 90 giây không liên hệ thì offline. Trong lượt thử lại, ngắt riêng A 105 giây, B vẫn online; A trở lại online khoảng 25,2 giây sau khi nối lại trên cùng tiến trình API. |
+| USB và hàng đợi | Phiên lab trước ghi sáu sự kiện attach/detach (A4/B2), gửi bù khi mất kết nối, queue về 0, lịch sử không trùng. Lượt thử Dashboard bổ sung chỉ kiểm heartbeat, không lặp ca USB vật lý. |
+| Restart và thu hồi | Khởi động lại API/SQLite bảo toàn lịch sử; B đã thu hồi nhận 401, không đăng ký lại; A tiếp tục nhận 204. |
+| Dừng mềm | Lượt thử bổ sung, hai Agent và API đều thoát mã 0 trong dưới hai giây, queue trống, listener đóng. |
+| Nhập cục bộ | Fixture PNG hợp lệ qua Defender và Worker; PNG giả bị chặn. Chưa xác nhận Windows Sandbox mở file trong các guest thiếu tính năng. |
+
+Lượt thử heartbeat đầu tiên chưa khôi phục A trong thời hạn dự kiến; nguyên nhân nhịp liên hệ chậm vẫn mở. Lượt thứ hai đạt; không suy rộng thành cam kết độ ổn định production. Dashboard được kiểm từ HTML phản hồi trực tiếp qua HTTPS, không phải ảnh chụp trình duyệt ở thời điểm mất kết nối. Phiên lab cũ và dữ liệu thu hồi được bảo toàn; không triển khai host firewall, Windows Service, ACL, Tailscale hoặc điều khiển chính sách từ xa.
+
+Kết quả Q4 được chủ dự án chấp nhận ở phạm vi demo. Xem [Q5.0](task10-q50.md) và [biên bản phạm vi](../acceptance/task10-q4-q50.md).
