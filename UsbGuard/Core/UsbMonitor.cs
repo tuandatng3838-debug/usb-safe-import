@@ -5,31 +5,47 @@ using Microsoft.Win32.SafeHandles;
 
 namespace UsbGuard.Core;
 
-public sealed class UsbMonitor : IDisposable
+public sealed class UsbMonitor : IUsbDeviceSource
 {
     ManagementEventWatcher? volumeWatcher;
     ManagementEventWatcher? deviceWatcher;
+    int monitoring;
 
     public event Action<string?>? VolumeChanged;
     public event Action? DevicesChanged;
+    public bool CanObserveVolumeChanges => Volatile.Read(ref monitoring) == 2;
 
     public void Start()
     {
-        volumeWatcher = new ManagementEventWatcher(new WqlEventQuery(
-            "SELECT * FROM Win32_VolumeChangeEvent WHERE EventType = 2 OR EventType = 3"));
-        volumeWatcher.EventArrived += (_, e) => VolumeChanged?.Invoke(e.NewEvent["DriveName"] as string);
-        volumeWatcher.Start();
+        Volatile.Write(ref monitoring, 1);
+        try
+        {
+            volumeWatcher = new ManagementEventWatcher(new WqlEventQuery(
+                "SELECT * FROM Win32_VolumeChangeEvent WHERE EventType = 2 OR EventType = 3"));
+            volumeWatcher.EventArrived += (_, e) => VolumeChanged?.Invoke(e.NewEvent["DriveName"] as string);
+            volumeWatcher.Stopped += MonitoringStopped;
+            volumeWatcher.Start();
 
-        deviceWatcher = new ManagementEventWatcher(new WqlEventQuery(
-            "SELECT * FROM Win32_DeviceChangeEvent WHERE EventType = 1 OR EventType = 2 OR EventType = 3"));
-        deviceWatcher.EventArrived += (_, _) => DevicesChanged?.Invoke();
-        deviceWatcher.Start();
+            deviceWatcher = new ManagementEventWatcher(new WqlEventQuery(
+                "SELECT * FROM Win32_DeviceChangeEvent WHERE EventType = 1 OR EventType = 2 OR EventType = 3"));
+            deviceWatcher.EventArrived += (_, _) => DevicesChanged?.Invoke();
+            deviceWatcher.Stopped += MonitoringStopped;
+            deviceWatcher.Start();
+            Interlocked.CompareExchange(ref monitoring, 2, 1);
+        }
+        catch
+        {
+            Volatile.Write(ref monitoring, 0);
+            throw;
+        }
     }
 
-    public sealed record StoragePnpNode(string PnpInstanceId, string Name, uint? ConfigurationError);
-    public sealed record Inventory(IReadOnlyList<UsbDriveInfo> Drives, IReadOnlyList<StoragePnpNode> NodesWithoutVolume);
+    void MonitoringStopped(object sender, StoppedEventArgs args)
+    {
+        if (Interlocked.Exchange(ref monitoring, 0) != 0) VolumeChanged?.Invoke(null);
+    }
 
-    public static Inventory Enumerate()
+    public UsbDeviceInventory Enumerate()
     {
         var drives = new List<UsbDriveInfo>();
         foreach (var drive in DriveInfo.GetDrives())
@@ -65,7 +81,7 @@ public sealed class UsbMonitor : IDisposable
         return new(drives, nodes);
     }
 
-    public static UsbDriveInfo? GetDriveInfo(string root)
+    public UsbDriveInfo? GetDriveInfo(string root)
     {
         string letter = root.TrimEnd('\\');
         if (letter.Length != 2 || !char.IsAsciiLetter(letter[0]) || letter[1] != ':') return null;
@@ -96,23 +112,29 @@ public sealed class UsbMonitor : IDisposable
                 bool readable = pnpInstance.Length > 0 && volumeId is not null && CanOpenRoot(root) &&
                     string.Equals(volumeId, GetVolumeId(root), StringComparison.OrdinalIgnoreCase);
                 string label = "";
+                long? capacity = null;
                 if (readable)
                 {
-                    try { label = new DriveInfo(root).VolumeLabel; }
+                    try
+                    {
+                        var drive = new DriveInfo(root);
+                        label = drive.VolumeLabel;
+                        capacity = drive.TotalSize;
+                    }
                     catch (IOException) { }
                     catch (UnauthorizedAccessException) { }
                 }
 
                 return new UsbDriveInfo((disk["Model"] as string)?.Trim() ?? "USB", label,
                     new DeviceSnapshot(Guid.Empty, pnpInstance, identity.Vendor, identity.Product, identity.Serial,
-                        root, readable, volumeId), identity.Ancestors ?? [pnpInstance]);
+                        root, readable, volumeId), identity.Ancestors ?? [pnpInstance], capacity);
             }
         }
 
         return null;
     }
 
-    static string? GetVolumeId(string root)
+    internal static string? GetVolumeId(string root)
     {
         var name = new StringBuilder(64);
         return GetVolumeNameForVolumeMountPointW(root, name, (uint)name.Capacity) ? name.ToString() : null;
@@ -139,6 +161,9 @@ public sealed class UsbMonitor : IDisposable
 
     public void Dispose()
     {
+        Volatile.Write(ref monitoring, 0);
+        if (volumeWatcher is not null) volumeWatcher.Stopped -= MonitoringStopped;
+        if (deviceWatcher is not null) deviceWatcher.Stopped -= MonitoringStopped;
         try { volumeWatcher?.Dispose(); }
         finally { deviceWatcher?.Dispose(); }
     }

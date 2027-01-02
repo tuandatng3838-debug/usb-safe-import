@@ -12,17 +12,34 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" PrivateAssets="all" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
     <Compile Include="../UsbGuard/Core/AttachmentSessions.cs" Link="Core/AttachmentSessions.cs" />
+    <Compile Include="../UsbGuard/Core/EnvironmentCheck.cs" Link="Core/EnvironmentCheck.cs" />
     <Compile Include="../UsbGuard/Core/DevicePolicy.cs" Link="Core/DevicePolicy.cs" />
     <Compile Include="../UsbGuard/Core/DeviceTrustStore.cs" Link="Core/DeviceTrustStore.cs" />
+    <Compile Include="../UsbGuard/Core/IUsbDeviceSource.cs" Link="Core/IUsbDeviceSource.cs" />
     <Compile Include="../UsbGuard/Core/DemoFixtures.cs" Link="Core/DemoFixtures.cs" />
+    <Compile Include="../UsbGuard/Core/DemoPdfRaster.cs" Link="Core/DemoPdfRaster.cs" />
+    <Compile Include="../UsbGuard/Core/DemoDocx.cs" Link="Core/DemoDocx.cs" />
+    <Compile Include="../UsbGuard/Core/DemoDocxText.cs" Link="Core/DemoDocxText.cs" />
+    <Compile Include="../UsbGuard.Worker/LabDocxReader.cs" Link="Worker/LabDocxReader.cs" />
     <Compile Include="../UsbGuard/Core/DemoFixtureManifest.cs" Link="Core/DemoFixtureManifest.cs" />
     <Compile Include="../UsbGuard/Core/DemoImport.cs" Link="Core/DemoImport.cs" />
+    <Compile Include="../UsbGuard/Core/FixtureScanEngine.cs" Link="Core/FixtureScanEngine.cs" />
+    <Compile Include="../UsbGuard/Core/DefenderScanEvidence.cs" Link="Core/DefenderScanEvidence.cs" />
+    <Compile Include="../UsbGuard/Core/VirusTotalLookup.cs" Link="Core/VirusTotalLookup.cs" />
     <Compile Include="../UsbGuard/Core/DemoRepository.cs" Link="Core/DemoRepository.cs" />
     <Compile Include="../UsbGuard/Core/DemoAudit.cs" Link="Core/DemoAudit.cs" />
     <Compile Include="../UsbGuard/Core/SandboxLauncher.cs" Link="Core/SandboxLauncher.cs" />
     <Compile Include="../UsbGuard/Core/SandboxSessionProbe.cs" Link="Core/SandboxSessionProbe.cs" />
     <Compile Include="../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
-    <EmbeddedResource Include="../UsbGuard/DemoFixtures/*.png" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <Compile Include="../UsbGuard/Core/UsbRootFiles.cs" Link="Core/UsbRootFiles.cs" />
+    <Compile Include="../UsbGuard/Core/DemoOfficePackage.cs" Link="Core/DemoOfficePackage.cs" />
+    <Compile Include="../UsbGuard/Core/DemoXlsx.cs" Link="Core/DemoXlsx.cs" />
+    <Compile Include="../UsbGuard/Core/DemoPptx.cs" Link="Core/DemoPptx.cs" />
+    <Compile Include="../UsbGuard.Worker/LabOfficeReader.cs" Link="Worker/LabOfficeReader.cs" />
+    <Compile Include="../UsbGuard.Worker/LabXlsxReader.cs" Link="Worker/LabXlsxReader.cs" />
+    <Compile Include="../UsbGuard.Worker/LabPptxReader.cs" Link="Worker/LabPptxReader.cs" />
+    <EmbeddedResource Include="../UsbGuard/Resources/PlainSlideTemplate.pptx" LogicalName="UsbGuard.Resources.PlainSlideTemplate.pptx" />
+    <EmbeddedResource Include="../UsbGuard/DemoFixtures/*.png;../UsbGuard/DemoFixtures/*.pdf;../UsbGuard/DemoFixtures/*.docx;../UsbGuard/DemoFixtures/*.xlsx;../UsbGuard/DemoFixtures/*.pptx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
     <Compile Include="../UsbGuard/Core/Helper/HelperAuthorization.cs" Link="Core/Helper/HelperAuthorization.cs" />
     <Compile Include="../UsbGuard/Core/Helper/HelperTransactions.cs" Link="Core/Helper/HelperTransactions.cs" />
   </ItemGroup>

@@ -3,6 +3,7 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -10,9 +11,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="8.0.10" />
+    <PackageReference Include="PDFsharp-MigraDoc-GDI" Version="6.2.4" />
     <PackageReference Include="System.Management" Version="8.0.0" />
     <ProjectReference Include="../UsbGuard.Worker/UsbGuard.Worker.csproj" ReferenceOutputAssembly="false" />
-    <EmbeddedResource Include="DemoFixtures/*.png" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources/PlainSlideTemplate.pptx" LogicalName="UsbGuard.Resources.PlainSlideTemplate.pptx" />
+    <EmbeddedResource Include="DemoFixtures/*.png;DemoFixtures/*.pdf;DemoFixtures/*.docx;DemoFixtures/*.xlsx;DemoFixtures/*.pptx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
   </ItemGroup>
   <Target Name="CollectDemoWorkerFiles">
     <MSBuild Projects="../UsbGuard.Worker/UsbGuard.Worker.csproj" Targets="GetDemoWorkerFiles"
@@ -24,7 +27,8 @@
   <Target Name="CopyDemoWorker" AfterTargets="Build" DependsOnTargets="CollectDemoWorkerFiles">
     <Copy SourceFiles="@(_DemoWorkerFiles)" DestinationFolder="$(TargetDir)Worker" SkipUnchangedFiles="true" />
   </Target>
-  <Target Name="PublishDemoWorker" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CollectDemoWorkerFiles">
+  <Target Name="PublishDemoWorker" AfterTargets="ComputeFilesToPublish" DependsOnTargets="CollectDemoWorkerFiles"
+          Condition="'$(SelfContained)' != 'true'">
     <ItemGroup>
       <ResolvedFileToPublish Include="@(_DemoWorkerFiles)">
         <RelativePath>Worker/%(Filename)%(Extension)</RelativePath>

@@ -14,6 +14,16 @@ internal static class Program
     // Lab worker. The caller supplies a known benign fixture on stdin, never a path.
     public static int Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--lab-isolation-probe")
+            return IsolationProbe.Run(args[1]);
+        if (args is ["--lab-pdf"])
+            return LabPdfWorker.RunAsync().GetAwaiter().GetResult();
+        if (args is ["--lab-docx"])
+            return RunOffice(DemoFixtureId.PlainDocx, LabDocxReader.Extract);
+        if (args is ["--lab-xlsx"])
+            return RunOffice(DemoFixtureId.ValuesXlsx, LabXlsxReader.Extract);
+        if (args is ["--lab-pptx"])
+            return RunOffice(DemoFixtureId.TextPptx, LabPptxReader.Extract);
         if (args.Length != 2 || args[0] != "--lab-png" ||
             !Enum.TryParse<DemoFixtureId>(args[1], out var id) ||
             id is not (DemoFixtureId.GoldCircle or DemoFixtureId.GreenSquare)) return 2;
@@ -60,6 +70,24 @@ internal static class Program
             Console.Error.WriteLine("PNG_LAB_REJECTED");
             return 1;
         }
+    }
+
+    static int RunOffice(DemoFixtureId fixtureId, Func<byte[], byte[]> extract)
+    {
+        try
+        {
+            using var input = Console.OpenStandardInput();
+            var bytes = new byte[DemoOfficePackage.MaxBytes + 1];
+            int count = input.ReadAtLeast(bytes, bytes.Length, false);
+            if (count > DemoOfficePackage.MaxBytes ||
+                !DemoFixtureManifest.Get(fixtureId).IsKnownInput(bytes.AsSpan(0, count))) return 2;
+            byte[] text = extract(bytes[..count]);
+            using var output = Console.OpenStandardOutput();
+            output.Write(text);
+            return 0;
+        }
+        catch (OfficeFormatException ex) { return (int)ex.Failure; }
+        catch (IOException) { return 1; }
     }
 
     static (int Width, int Height) ValidateProfile(ReadOnlySpan<byte> png)

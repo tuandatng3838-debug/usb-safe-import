@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../UsbGuard.Worker/UsbGuard.Worker.csproj" ReferenceOutputAssembly="false" />
+    <Compile Include="../../UsbGuard/Core/DemoFixtureManifest.cs" Link="Core/DemoFixtureManifest.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoFixtures.cs" Link="Core/DemoFixtures.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoPdfRaster.cs" Link="Core/DemoPdfRaster.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoDocx.cs" Link="Core/DemoDocx.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoDocxText.cs" Link="Core/DemoDocxText.cs" />
+    <Compile Include="../../UsbGuard/Core/LabPngSnapshot.cs" Link="Core/LabPngSnapshot.cs" />
+    <Compile Include="../../UsbGuard/Core/LabPngWorkerHost.cs" Link="Core/LabPngWorkerHost.cs" />
+    <Compile Include="../../UsbGuard/Core/WorkerAppContainer.cs" Link="Core/WorkerAppContainer.cs" />
+    <Compile Include="../../UsbGuard/Core/WorkerPackage.cs" Link="Core/WorkerPackage.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoOfficePackage.cs" Link="Core/DemoOfficePackage.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoXlsx.cs" Link="Core/DemoXlsx.cs" />
+    <Compile Include="../../UsbGuard/Core/DemoPptx.cs" Link="Core/DemoPptx.cs" />
+    <EmbeddedResource Include="../../UsbGuard/Resources/PlainSlideTemplate.pptx" LogicalName="UsbGuard.Resources.PlainSlideTemplate.pptx" />
+    <EmbeddedResource Include="../../UsbGuard/DemoFixtures/*.png;../../UsbGuard/DemoFixtures/*.pdf;../../UsbGuard/DemoFixtures/*.docx;../../UsbGuard/DemoFixtures/*.xlsx;../../UsbGuard/DemoFixtures/*.pptx" LogicalName="UsbGuard.DemoFixtures.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <Target Name="CopySmokeWorker" AfterTargets="Build">
+    <MSBuild Projects="../../UsbGuard.Worker/UsbGuard.Worker.csproj" Targets="GetDemoWorkerFiles"
+             Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework;RuntimeIdentifier">
+      <Output TaskParameter="TargetOutputs" ItemName="_SmokeWorkerFiles" />
+    </MSBuild>
+    <Copy SourceFiles="@(_SmokeWorkerFiles)" DestinationFolder="$(TargetDir)Worker" SkipUnchangedFiles="true" />
+  </Target>
+</Project>
